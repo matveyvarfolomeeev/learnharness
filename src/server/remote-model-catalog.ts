@@ -10,7 +10,7 @@ import { chatGPTConnected, chatGPTModels, chatGPTStatus, readChatGPTConnection, 
 import { AUTH_PROVIDER_KEYS } from "../core/auth-keys.ts";
 import type { ModelCatalogRefreshOutcome } from "../core/contracts/models.ts";
 import { writeFileAtomicSync } from "../store/atomic-write.ts";
-import { keyValue } from "./keys.ts";
+import { providerKeyPresent } from "./keys.ts";
 import { readBoundedJson } from "./custom-provider-body.ts";
 
 const FILE = path.join(/* turbopackIgnore: true */ PATHS.data, "model-catalog.json");
@@ -227,8 +227,8 @@ async function fetchShard(provider: string, signal: AbortSignal): Promise<Model<
 
 async function refresh(state: State): Promise<ModelCatalogRefreshOutcome> {
 	const subscribed = await readChatGPTConnection();
-	const configured = AUTH_PROVIDER_KEYS.filter(({ id, envVar }) => builtins.has(id) &&
-		((id === "openai" && subscribed) || keyValue(envVar) !== undefined));
+	const configured = AUTH_PROVIDER_KEYS.filter(({ id }) => builtins.has(id) &&
+		((id === "openai" && subscribed) || providerKeyPresent(id)));
 	if (!configured.length) return "no-providers";
 	const controller = new AbortController();
 	const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
