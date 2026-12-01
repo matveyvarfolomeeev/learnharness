@@ -88,8 +88,11 @@ function harness(t, initialGraph = graph('p1')) {
   h.activate = () => {
     h.dispose(); handlers = new Map(); controller = new AbortController();
     activate({ dataDirectory: directory, signal: controller.signal,
-      workers: workers.service, learning: { graph: () => structuredClone(h.graph) },
-      inference: { catalog: async () => { h.catalogReads++; return h.resolveCatalog ? h.resolveCatalog() : structuredClone(h.catalog); } },
+      workers: workers.service, learning: { graph: id => structuredClone(h.projectGraphs?.[id] ?? h.graph), listProjects: () => h.projects ?? [] },
+      inference: {
+        catalog: async () => { h.catalogReads++; return h.resolveCatalog ? h.resolveCatalog() : structuredClone(h.catalog); },
+        complete: async request => h.completeModel(request),
+      },
       events: { emit() {} }, handle: (name, handler) => handlers.set(name, handler),
       cleanup: fn => { assert.equal(typeof fn, 'function'); cleanups.push(fn); },
     });
@@ -395,8 +398,11 @@ test('file preflight is temporary and validates inputs before catalog access; co
   assert.equal(batch.kind, 'file'); assert.equal(batch.name, input.name); assert.equal(batch.deckId, source.deckId);
   assert.equal(h.state().decks.length, 1); assert.equal(h.state().decks[0].name, input.name);
   const filename = path.join(h.directory, 'sources', `${source.id}.md`);
-  assert.equal(fs.readFileSync(filename, 'utf8'), input.markdown); assert.equal(fs.statSync(filename).mode & 0o777, 0o600);
-  assert.equal(fs.statSync(path.dirname(filename)).mode & 0o777, 0o700);
+  assert.equal(fs.readFileSync(filename, 'utf8'), input.markdown);
+  if (process.platform !== 'win32') {
+    assert.equal(fs.statSync(filename).mode & 0o777, 0o600);
+    assert.equal(fs.statSync(path.dirname(filename)).mode & 0o777, 0o700);
+  }
   const ledger = fs.readFileSync(path.join(h.directory, 'flashcards.json'), 'utf8');
   assert.equal(ledger.includes('UNIQUE SOURCE MARKDOWN'), false); assert.equal(ledger.includes('markdown'), false);
   const task = h.workers.service.list()[0];
@@ -1212,4 +1218,72 @@ test('settings validate atomically and model resolution fails explicitly without
   await assert.rejects(h.call('preflight', { propositionIds: ['p1'] }), /Configure the cheap model slot/);
   assert.equal(h.workers.starts, 0);
   assert.deepEqual(h.state().propositions, []);
+});
+
+test('colloquium saves project scope, source pages, recall outcomes and shared card history', async t => {
+  const h = harness(t, graph('unrelated'));
+  h.projects = [{ id: 'linear', name: 'Линал' }];
+  h.projectGraphs = { linear: graph('linear-node') };
+  await h.call('create-deck', { name: 'Существующая колода' });
+  const deckId = h.state().decks[0].id;
+  const existing = { question: 'Условия теоремы?', answer: 'Матрицы одного порядка.' };
+  const shared = await h.call('create-card', { ...existing, deckId, name: 'Теорема', requestId: randomUUID() });
+  await h.grade({ deckIds: [deckId] });
+  const old = h.disk().propositions[shared.propositionId].schedule;
+  const input = {
+    id: randomUUID(), name: 'Линейная алгебра', projectId: 'linear',
+    titles: '№ 17. Определитель произведения\n№ 19. Ранг матрицы',
+    files: [{ name: 'Лекция.pdf', markdown: '--- Page 7 ---\n\nОпределитель произведения. Матрицы одного порядка.' }],
+  };
+  const calls = [];
+  h.completeModel = request => {
+    const prompt = JSON.parse(request.context.messages[0].content); calls.push({ request, prompt });
+    const data = prompt.tickets ? { tickets: prompt.tickets.map(({ id }) => ({
+      id, outline: 'Формулировка и шаги.', sourceIds: [prompt.material.find(source => source.courseFile).id, 'fabricated'],
+      cards: [existing, { question: 'Как начать доказательство?', answer: 'Зафиксировать B.' }],
+    })) } : prompt.response ? { result: 'partial', feedback: '**Пропуск:** один порядок.', card: existing } : 'Короткое пояснение.';
+    return { stopReason: 'stop', content: [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data) }] };
+  };
+  const created = await h.call('colloquium-create', input);
+  assert.deepEqual(await h.call('colloquium-create', input), created, 'retry returns the same tickets and deck');
+  assert.equal(h.state().decks.length, 2);
+  assert.deepEqual(created.tickets.map(ticket => ticket.title), input.titles.split('\n'));
+  const ready = await h.call('colloquium-prepare', { id: input.id });
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].prompt.material.some(part => part.text.includes('linear-node')));
+  assert.ok(calls[0].prompt.material.every(part => !part.text.includes('unrelated')));
+  const first = ready.tickets[0];
+  assert.deepEqual(first.references.map(item => item.label), ['Лекция.pdf, с. 7']);
+  assert.ok(first.cueIds.includes(shared.cueId));
+  assert.deepEqual(h.disk().propositions[shared.propositionId].schedule, old);
+  assert.equal(ready.viewed, 0); assert.equal(ready.recalled, 0);
+  const target = { id: input.id, ticketId: first.id };
+  assert.equal((await h.call('colloquium-viewed', target)).viewed, 1);
+  const checked = await h.call('colloquium-check', { ...target, response: 'Умножаем две матрицы.' });
+  assert.equal(checked.recalled, 0);
+  assert.equal(checked.tickets[0].lastCheck.result, 'partial');
+  const gap = { ...target, at: checked.tickets[0].lastCheck.at };
+  await h.call('colloquium-gap-card', gap);
+  await h.call('colloquium-gap-card', gap);
+  assert.equal(h.state().propositions.length, 2, 'the same card is reused across decks and tickets');
+  const explained = await h.call('colloquium-explain', { cueId: shared.cueId, history: [], question: 'Почему?' });
+  assert.equal(explained.answer, 'Короткое пояснение.');
+  assert.equal(calls.at(-1).request.model.thinkingLevel, 'low');
+  assert.deepEqual(calls.at(-1).prompt.card, existing);
+  assert.equal(calls.at(-1).prompt.ticket.title, first.title);
+  assert.deepEqual(h.disk().propositions[shared.propositionId].schedule, old);
+  h.activate();
+  const resumed = await h.call('colloquium-get', { id: input.id });
+  assert.equal(resumed.viewed, 1); assert.equal(resumed.tickets[0].lastCheck.cardAdded, true);
+  assert.equal((await h.call('colloquium-add-tickets', { id: input.id, titles: '№ 17. Определитель произведения\n№ 21. Подпространства' })).total, 3);
+});
+
+test('unusable preparation results do not publish partial outlines or cards', async t => {
+  const h = harness(t, graph());
+  const id = randomUUID();
+  await h.call('colloquium-create', { id, name: 'Коллоквиум', titles: 'Первый\nВторой' });
+  const snapshot = h.disk();
+  h.completeModel = () => ({ stopReason: 'stop', content: [{ type: 'text', text: '{"tickets":[]}' }] });
+  await assert.rejects(h.call('colloquium-prepare', { id }), /неполный пакет/);
+  assert.deepEqual(h.disk(), snapshot);
 });

@@ -5,6 +5,7 @@ const { openStore } = require('./store.cjs');
 const scheduler = require('./scheduler.cjs');
 const { statistics } = require('./statistics.cjs');
 const fileGeneration = require('./file-generation.cjs');
+const { registerColloquium } = require('./colloquium.cjs');
 
 const { graphInstructions: instructions, graphPromptFor: promptFor } = require('./generation-prompts.cjs');
 const resultSchema = {
@@ -21,6 +22,12 @@ const memberships = (s, id) => s.decks.filter(d => d.propositionIds.includes(id)
 const isLocal = p => p.origin === 'file' || p.origin === 'manual';
 const reviewConfiguration = s => fingerprint({ retention: s.retention, learningSteps: s.learningSteps, relearningSteps: s.relearningSteps, dayStart: s.dayStart, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
 const fail = (message) => { throw new Error(message); };
+function addTarget(state, deck, name) {
+  const target = { id: `manual:${randomUUID()}`, origin: 'manual', name, statement: '', cues: [], schedule: scheduler.createSchedule(), firstReviewedAt: null, learningCueId: null, version: 0 };
+  state.propositions[target.id] = target;
+  deck.propositionIds.push(target.id);
+  return target;
+}
 function requiredText(value, label) { if (typeof value !== 'string' || !value.trim()) fail(`${label} must not be blank.`); return value; }
 function validateSettings(patch, old) {
   const allowed = new Set(['retention', 'learningSteps', 'relearningSteps', 'dayStart', 'chunkBudget', 'modelOverride', 'thinkingOverride']);
@@ -235,6 +242,7 @@ function activate(ctx) {
     return { spec: { ...pin.model, ...(thinkingLevel ? { thinkingLevel } : {}) }, entry };
   }
   function register(name, handler) { ctx.handle(name, (input = {}) => { alive(); if (!input || typeof input !== 'object' || Array.isArray(input)) fail('Invalid operation input.'); return handler(input); }); }
+  registerColloquium({ ctx, register, store, change, resolveModel, liveIds, addTarget });
   register('get-state', view);
   register('get-catalog', () => ctx.inference.catalog());
   register('save-settings', patch => { change(s => { s.settings = validateSettings(patch, s.settings); }); return view(); });
@@ -255,8 +263,7 @@ function activate(ctx) {
       let p;
       if (newTarget) {
         const d = deck(s, destination.deckId);
-        p = { id: `manual:${randomUUID()}`, origin: 'manual', name: destination.name, statement: '', cues: [], schedule: scheduler.createSchedule(), firstReviewedAt: null, learningCueId: null, version: 0 };
-        s.propositions[p.id] = p; d.propositionIds.push(p.id);
+        p = addTarget(s, d, destination.name);
       } else {
         p = prop(s, destination.propositionId);
         if (!isLocal(p) && !graphNow().propositions.some(node => node.id === p.id)) fail('The target is no longer in the graph.');

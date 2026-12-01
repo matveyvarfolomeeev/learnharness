@@ -42,6 +42,7 @@ function runtime(): Runtime {
 	if (global.__lhPlugins) return global.__lhPlugins;
 	const learning = createPluginLearningData({
 		directory: PATHS.data, chatStore: stores.chatStore, graphStore: stores.graphStore,
+		projectStore: stores.projectStore,
 		isBusy: isTurnRunning, isCompacting: compactionInFlight,
 		readMetadata(name) {
 			assertGraphFormat();

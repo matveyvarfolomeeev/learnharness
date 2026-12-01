@@ -237,7 +237,7 @@ test('deck panel groups search, Create deck, selection and tree separately from 
   try {
     const toolbar = h.app.querySelector('.fc-toolbar'), panel = h.app.querySelector('section.fc-deck-panel');
     assert.ok(panel);
-    assert.deepEqual([...toolbar.querySelectorAll('button')].map(button => button.textContent).sort(), ['Pick nodes', 'Generate', fileButtonLabel].sort());
+    assert.deepEqual([...toolbar.querySelectorAll('button')].map(button => button.textContent).sort(), ['Pick nodes', 'Generate', fileButtonLabel, 'Коллоквиум'].sort());
     assert.equal(toolbar.querySelector('input[type=search]'), null);
     const deckToolbar = panel.querySelector('.fc-deck-toolbar'); assert.ok(deckToolbar);
     assert.equal(deckToolbar.querySelector('input[type=search]'), h.app.querySelector('input[type=search]'));
@@ -501,7 +501,7 @@ test('deck practice is a once-through read-only snapshot with reveal gating and 
     const note = surfaceRoot(h).querySelector('.fc-practice-note');
     assert.equal(note.textContent, 'Practice mode does not change your review schedule.');
     assert.equal(stage.contains(note), false); assert.equal(bottom.contains(note), false);
-    assert.equal(note.previousElementSibling, stage);
+    assert.ok(note.previousElementSibling === stage.parentElement);
     assert.equal(bottom.querySelector('.fc-review-remaining').textContent, '1 card remaining');
     assert.equal(footer.querySelector('.fc-practice-note, .fc-review-remaining'), null);
     const reveal = h.handles.findLast(handle => handle.kind === 'button' && !handle.disposed && handle.props.label === 'Reveal answer');

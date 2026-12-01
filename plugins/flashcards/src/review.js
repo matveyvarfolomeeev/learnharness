@@ -1,4 +1,5 @@
 // Page-bound review, using only the public plugin UI and RPC contracts.
+import { explanationButton } from './quick-explanation.js';
 const ratings = ["Again", "Hard", "Good", "Easy"];
 const ratingOptions = label => {
   const color = `var(--fc-rating-${label.toLowerCase()})`;
@@ -67,6 +68,7 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
       const content = lifetime(session.signal, hostSignal);
       const root = el("div", `fc-root fc-review-surface${practice ? " fc-practice-surface" : ""}`);
       root.tabIndex = -1;
+      const layout = el("div", "fc-study-layout fc-review-layout");
       const stage = el("div", "fc-review-stage"), title = el("h2", "fc-review-title");
       stage.tabIndex = -1;
       stage.setAttribute("role", "group");
@@ -76,7 +78,7 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
       const card = el("div", "fc-review-card"), footer = el("div", "fc-review-footer"), bottom = el("div", "fc-review-bottom");
       const practiceNote = practice ? el("p", "fc-review-meta fc-practice-note", "Practice mode does not change your review schedule.") : null;
       stage.append(title, card, bottom, footer);
-      root.append(stage);
+      layout.append(stage); root.append(layout);
       if (practiceNote) root.append(practiceNote);
       container.append(root);
       let cardScope = null, timer = null, revealAction = null, rateAction = null, advanceAction = null, revealed = false;
@@ -112,6 +114,11 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
         wrapper.append(el("span", "fc-shortcut", hint));
         return handle;
       }
+      function explain(actions, cue, cs) {
+        if (!cue.cueId) return;
+        explanationButton({ ctx, parent: actions, layout, source: { cueId: cue.cueId }, signal: cs,
+          button, markdown, label: "Уточнить", title: "Разобрать карточку" });
+      }
       function nextPractice() {
         if (content.signal.aborted) return;
         // Capture this presentation's cue so an overlapping stale control cannot
@@ -132,6 +139,7 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
             focusOwned(); practiceIndex++; nextPractice();
           };
           control(actions, "Next", () => advanceAction?.(), cs, "Space", { variant: "outline" });
+          explain(actions, cue, cs);
         };
         revealButton = control(actions, "Reveal answer", () => revealAction?.(), cs, "Space", { variant: "outline" });
       }
@@ -202,6 +210,7 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
                 if (!cs.aborted) await nextReview();
               };
               ratings.forEach((label, index) => ratingButtons.push(control(actions, `${label} · ${interval(result.intervals[index + 1])}`, () => rateAction?.(index + 1), cs, String(index + 1), ratingOptions(label))));
+              explain(actions, ticket, cs);
             } catch (cause) { failed(cause); }
             finally {
               revealBusy = false;
@@ -220,7 +229,7 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
       }
       const keydown = event => {
         const target = event.target;
-        if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || target?.closest?.("input,textarea,select,a,[contenteditable]:not([contenteditable=false])")) return;
+        if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || target?.closest?.(".fc-explainer,input,textarea,select,a,[contenteditable]:not([contenteditable=false])")) return;
         const space = event.code === "Space" || event.key === " ";
         // No Space chord may activate our scheduled rating controls, including
         // modified or repeated events. Editors and IME retain their own keys.

@@ -38,6 +38,14 @@ only `dist/`, refuses symlinked `dist/` or misplaced `dist/data/`, and preserves
 
 Open Flashcards from its stacked-card icon in the sidebar. Select propositions in the real host knowledge picker, run preflight, then confirm generation. It uses the current cheap model slot unless you set a plugin-specific override; calls can incur cost. Graph selection is manual; there are no automatic generation triggers. Each successful chunk adds useful missing cues without replacing existing cards or resetting schedules. Navigation does not cancel work. Failed/interrupted targets require an explicit new generation attempt.
 
+### Коллоквиум
+
+Открой «Коллоквиум» в Flashcards или через кнопку выбранного проекта. Вставь билеты по одному на строку. Можно приложить PDF с текстом или текстовые файлы. Если списка пока нет, «Предложить билеты» заполнит редактируемый список по материалам. Узлы выбранного проекта служат дополнительным контекстом.
+
+«Подготовить следующие» сохраняет короткие ответы и карточки для группы билетов. Колода общая с библиотекой Flashcards. Точные совпадения карточек переиспользуют расписание, включая совпадения из других колод. «Прогнать колоду» и «Карточки билета» доступны сразу, а «По расписанию» запускает обычное повторение.
+
+«Билет вслепую» позволяет ответить по памяти, в том числе диктовкой. При частичном или неверном ответе можно добавить карточку на пропущенный шаг. Кнопки «Разобрать» и «Уточнить» открывают вопросы к билету или раскрытой карточке рядом с материалом. Уточнения хранятся на время просмотра этого билета или карточки. Ответы модели используют настройки Flashcards.
+
 First-generation cards join a deck named after their original source. Initial names use public chat titles or notes-file basenames; host imported-source rename overrides are not yet exposed by the learning reader. Rename collections locally, create custom decks and change memberships without changing core sources. One proposition can occur in multiple decks while keeping one collection, schedule and history. Keep at least one membership when changing memberships. Deletion is a separate, explicit operation that removes Flashcards content, never learning-graph nodes.
 
 ### Write cards by hand

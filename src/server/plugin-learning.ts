@@ -1,11 +1,13 @@
 import type { PluginGraphFileData, PluginLearningData } from "../core/plugins.ts";
 import type { ChatStore, GraphStore } from "../core/ports.ts";
 import { graphSnapshot } from "../core/graph.ts";
+import type { ProjectStore } from "../core/projects.ts";
 
 export interface PluginLearningDeps {
 	directory: string;
 	chatStore: ChatStore;
 	graphStore: GraphStore;
+	projectStore?: ProjectStore;
 	isBusy(id: string): boolean;
 	isCompacting(id: string): boolean;
 	readMetadata(name: "render-settings.json" | "format.json"): unknown;
@@ -15,6 +17,7 @@ export interface PluginLearningDeps {
  * transaction spanning several files. Native transcript content is preserved.
  * Raw ledgers use the same version guards and validation as the core store. */
 export function createPluginLearningData(deps: PluginLearningDeps): PluginLearningData {
+	const { projectStore } = deps;
 	const readers: { [K in keyof PluginGraphFileData]: () => PluginGraphFileData[K] } = {
 		"nodes.jsonl": () => deps.graphStore.readNodes(),
 		"chains.jsonl": () => deps.graphStore.readChains(),
@@ -32,7 +35,8 @@ export function createPluginLearningData(deps: PluginLearningDeps): PluginLearni
 			if (typeof id !== "string" || !/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("Invalid learning session id");
 			return deps.chatStore.getChat(id);
 		},
-		graph: () => graphSnapshot({ chatStore: deps.chatStore, graphStore: deps.graphStore }),
+		graph: (projectId) => graphSnapshot(deps, {}, projectId),
+		...(projectStore ? { listProjects: () => projectStore.read().projects } : {}),
 		readGraphFile: (name) => {
 			if (!Object.hasOwn(readers, name)) throw new Error("Unknown learning-data file");
 			return readers[name]();

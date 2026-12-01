@@ -65,15 +65,25 @@ function openStore(directory) {
     atomicWrite(file, JSON.stringify(migrated));
     state = migrated;
   }
-  const sourceFile = id => {
-    if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new Error('Invalid file source ID.');
-    return path.join(directory, 'sources', `${id}.md`);
-  };
+  function assets(folder, extension) {
+    const root = path.join(directory, folder);
+    const filename = id => {
+      if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new Error('Invalid file source ID.');
+      return path.join(root, `${id}.${extension}`);
+    };
+    return {
+      write(id, text) { const file = filename(id); fs.mkdirSync(root, { recursive: true, mode: 0o700 }); atomicWrite(file, text); },
+      read(id) { return fs.readFileSync(filename(id), 'utf8'); },
+      remove(id) { try { fs.unlinkSync(filename(id)); } catch (error) { if (error.code !== 'ENOENT') throw error; } },
+    };
+  }
+  const sources = assets('sources', 'md');
   return {
     get: () => state,
-    writeSource(id, markdown) { const file = sourceFile(id); fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); atomicWrite(file, markdown); },
-    readSource(id) { return fs.readFileSync(sourceFile(id), 'utf8'); },
-    removeSource(id) { try { fs.unlinkSync(sourceFile(id)); } catch (error) { if (error.code !== 'ENOENT') throw error; } },
+    writeSource: sources.write,
+    readSource: sources.read,
+    removeSource: sources.remove,
+    colloquiumMaterials: assets('colloquiums', 'json'),
     change(update) {
       const next = structuredClone(state);
       const result = update(next);

@@ -2,6 +2,7 @@ import { mountLibraryTree } from './library-tree.js';
 import { createReviewController } from './review.js';
 import { mountDashboard } from './dashboard.js';
 import { buildPracticeCards } from './practice-queue.js';
+import { mountColloquium } from './colloquium.js';
 
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
@@ -250,6 +251,7 @@ export function activate(ctx) {
     toolbar.append(pickerSlot);
     generationButton = button(toolbar, 'Generate', () => confirmGeneration(generationIds, signal, showError), signal, { disabled: true, variant: 'default' });
     fileButton = button(toolbar, 'Generate from file…', () => fileInput.click(), signal, { disabled: !canConvertFiles, title: canConvertFiles ? undefined : 'Update LearnHarness to generate flashcards from files.' });
+    button(toolbar, 'Коллоквиум', () => ctx.app.openView('colloquium'), signal);
     toolbar.append(fileInput);
     const deckPanel = el('section', 'fc-deck-panel'), deckToolbar = el('div', 'fc-deck-toolbar');
     deckPanel.setAttribute('aria-label', 'Decks');
@@ -418,6 +420,8 @@ export function activate(ctx) {
     }, signal);
     return () => { scope.abort(); root.remove(); };
   }
+  registrations.push(ctx.registerView({ id: 'colloquium', name: 'Коллоквиум', mount: (container, signal) =>
+    mountColloquium(ctx, container, signal, { el, field, button, markdown, lifetime }) }));
   registrations.push(ctx.registerView({ id: 'library', name: 'Flashcards', mount: mountLibrary }));
   registrations.push(ctx.registerAction({ id: 'open', name: 'Flashcards', icon: flashcardsIcon, run: () => ctx.app.openView('library') }));
   registrations.push(ctx.placeAction({ id: 'open-sidebar', actionId: 'open', location: 'sidebar' }));

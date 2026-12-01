@@ -592,7 +592,7 @@ test('practice visits snapshot cues once in order, reveals before Next, counts o
     const note = h.root.querySelector('.fc-practice-note');
     assert.equal(note.textContent, 'Practice mode does not change your review schedule.');
     assert.equal(note.parentElement, h.root);
-    assert.equal(h.stage.nextElementSibling, note);
+    assert.ok(h.stage.parentElement.nextElementSibling === note);
     assert.equal(h.stage.contains(note), false);
     assert.equal(h.root.classList.contains('fc-practice-surface'), true);
     assert.equal(h.card.nextElementSibling, h.bottom);
@@ -617,9 +617,9 @@ test('practice visits snapshot cues once in order, reveals before Next, counts o
       assert.equal(title.textContent, cue.propositionName);
       assert.equal(title.hidden, false);
       assert.equal(h.card.textContent, cue.question + cue.answer);
-      assert.deepEqual([...h.footer.querySelectorAll('button')].map(node => node.textContent), ['Next']);
+      assert.deepEqual([...h.footer.querySelectorAll('button')].map(node => node.textContent), ['Next', 'Уточнить']);
       assert.equal(h.footer.querySelector('.fc-rating .fc-shortcut').textContent, 'Space');
-      assert.equal(h.handles.findLast(item => item.kind === 'button').options.variant, 'outline');
+      assert.equal(h.handles.findLast(item => item.kind === 'button' && item.node.textContent === 'Next').options.variant, 'outline');
       assert.equal(h.root.textContent.includes('Space rates Good'), false);
       assert.equal(h.root.querySelector('.fc-practice-note'), note);
       h.click('Next');
@@ -635,7 +635,7 @@ test('practice visits snapshot cues once in order, reveals before Next, counts o
     assert.equal(h.bottom.querySelector('.fc-review-remaining'), null);
     assert.equal(h.bottom.children.length, 0);
     assert.equal(h.root.querySelector('.fc-practice-note'), note);
-    assert.equal(h.stage.nextElementSibling, note);
+    assert.ok(h.stage.parentElement.nextElementSibling === note);
     assert.equal(note.parentElement, h.root);
     assert.deepEqual(h.calls, []);
     assert.equal(h.refreshed, 0);
@@ -651,7 +651,7 @@ test('empty practice completes locally with a marked visible stage and no headin
     hiddenTitle(h.title);
     assert.equal(h.stage.hasAttribute('data-plugin-initial-focus'), true);
     assert.equal(h.root.querySelector('.fc-practice-note').textContent, 'Practice mode does not change your review schedule.');
-    assert.equal(h.stage.nextElementSibling, h.root.querySelector('.fc-practice-note'));
+    assert.ok(h.stage.parentElement.nextElementSibling === h.root.querySelector('.fc-practice-note'));
     assert.equal(h.bottom.children.length, 0);
     assert.equal(h.card.hidden, true);
     assert.equal(h.card.textContent, '');
@@ -714,7 +714,7 @@ test('practice replay preserves logical progress, hides the current answer again
     assert.equal(h.bottom.querySelector('.fc-review-remaining').textContent, '1 card remaining');
     assert.equal(h.root.querySelector('.fc-practice-note').textContent, 'Practice mode does not change your review schedule.');
     assert.equal(h.stage.contains(h.root.querySelector('.fc-practice-note')), false);
-    assert.equal(h.stage.nextElementSibling, h.root.querySelector('.fc-practice-note'));
+    assert.ok(h.stage.parentElement.nextElementSibling === h.root.querySelector('.fc-practice-note'));
     oldMount.cleanup?.(); firstNext.click(); h.key(oldRoot, ' ');
     assert.equal(h.root, freshRoot);
     assert.equal(h.card.textContent, 'PRACTICE Q2');
@@ -765,8 +765,8 @@ test('completed practice stays complete on replay; an explicit new practice sess
     const surface = h.surface;
     surface.unmountContent(); surface.mount();
     assert.equal(h.footer.textContent, 'Practice complete.');
-    assert.equal(h.stage.nextElementSibling?.textContent, 'Practice mode does not change your review schedule.');
-    assert.equal(h.stage.nextElementSibling?.parentElement, h.root);
+    assert.equal(h.stage.parentElement.nextElementSibling?.textContent, 'Practice mode does not change your review schedule.');
+    assert.ok(h.stage.parentElement.nextElementSibling?.parentElement === h.root);
     assert.equal(h.bottom.children.length, 0);
     assert.equal(h.card.hidden, true);
     assert.equal(h.card.textContent, '');
@@ -860,5 +860,35 @@ test('practice preserves currently owned focus without stealing focus from Setti
     h.click('Next'); assert.equal(h.document.activeElement, settings);
     assert.equal(h.title, title);
     assert.deepEqual(h.calls, []);
+  } finally { h.dispose(); }
+});
+
+test('explanation appears after reveal, supports follow-ups and preserves the card and grade controls', async () => {
+  const h = await setup();
+  try {
+    h.overrides['next-review'] = () => ({ ticket: { id: 't1', cueId: 'c1', propositionName: 'Fact', question: 'Question' } });
+    h.overrides['colloquium-explain'] = () => ({ answer: 'Because of the condition.' });
+    h.controller.open({ deckIds: ['d1'] });
+    await flush();
+    assert.ok(!h.root.textContent.includes('Уточнить'));
+    h.click('Reveal answer'); await flush();
+    h.click('Уточнить'); h.click('Объясни коротко'); await flush();
+    const panel = h.root.querySelector('.fc-explainer');
+    assert.match(panel.textContent, /Because of the condition/);
+    const input = panel.querySelector('textarea'); input.value = 'А как это следует?';
+    h.key(input, 'Enter'); await flush();
+    const requests = h.calls.filter(([operation]) => operation === 'colloquium-explain');
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests[1][1], {
+      cueId: 'c1', history: [{ question: 'Объясни этот ответ коротко.', answer: 'Because of the condition.' }],
+      question: 'А как это следует?',
+    });
+    h.key(input, 'Escape');
+    assert.equal(panel.hidden, true);
+    assert.match(h.card.textContent, /SECRET ANSWER/);
+    assert.equal(h.calls.filter(([operation]) => operation === 'rate-review').length, 0);
+    h.click('Уточнить');
+    assert.equal(panel.hidden, false);
+    assert.match(panel.textContent, /А как это следует/);
   } finally { h.dispose(); }
 });

@@ -69,6 +69,54 @@
 .fc-root.fc-review-surface:focus { outline: none; }
 .fc-root .fc-review-stage { --fc-rating-again: var(--fc-red); --fc-rating-hard: var(--fc-amber); --fc-rating-good: var(--fc-green); --fc-rating-easy: var(--fc-blue); container-type: inline-size; width: 100%; max-width: 44rem; flex: none; margin-block: auto; text-align: center; }
 .fc-root .fc-review-stage:focus { outline: none; }
+.fc-root.fc-review-surface, .fc-colloquium { container-type: inline-size; }
+.fc-root .fc-study-layout { display: grid; min-width: 0; gap: 14px; align-items: start; }
+.fc-root .fc-review-layout { width: 100%; max-width: 44rem; margin-block: auto; }
+.fc-root .fc-explainer {
+  position: relative; min-width: 0; display: grid; gap: 8px; padding: 14px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--card); text-align: left;
+}
+.fc-root .fc-explainer-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.fc-root .fc-explainer-heading h3 { margin: 0; font-size: 15px; }
+.fc-root .fc-explainer-log { display: grid; gap: 12px; max-height: 48vh; overflow-y: auto; overscroll-behavior: contain; }
+.fc-root .fc-explainer-log:empty, .fc-root .fc-explainer p:empty, .fc-root .fc-colloquium-status:empty { display: none; }
+.fc-root .fc-explainer-exchange { min-width: 0; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.fc-root .fc-explainer-question { font-weight: 600; margin: 0 0 7px; overflow-wrap: anywhere; }
+.fc-root .fc-explainer textarea { min-height: 68px; }
+.fc-root .fc-explainer p { margin-block: 0; }
+.fc-root.fc-colloquium { width: 100%; max-width: 80rem; margin-inline: auto; padding: 18px; }
+.fc-root .fc-colloquium-back, .fc-root .fc-colloquium-saved, .fc-root .fc-colloquium-header { margin-bottom: 12px; }
+.fc-root .fc-colloquium h2, .fc-root .fc-colloquium-header h2, .fc-root .fc-ticket-body h3 { font-weight: 600; }
+.fc-root .fc-colloquium-header h2, .fc-root .fc-colloquium-setup h2 { font-size: 18px; margin: 0 0 8px; }
+.fc-root .fc-colloquium-header p { margin: 0 0 10px; }
+.fc-root .fc-colloquium-saved-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.fc-root .fc-study-panel { min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+.fc-root .fc-colloquium-setup { max-width: 50rem; }
+.fc-root .fc-colloquium-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 10px; }
+.fc-root .fc-colloquium-attachments { margin-bottom: 12px; }
+.fc-root .fc-colloquium-file-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.fc-root .fc-colloquium-grid { display: grid; gap: 12px; }
+.fc-root .fc-colloquium-tickets { display: grid; align-content: start; gap: 2px; min-width: 0; max-height: 12rem; overflow-y: auto; }
+.fc-root .fc-colloquium-ticket {
+  display: grid; min-height: 44px; gap: 2px; width: 100%; min-width: 0; padding: 7px 10px; border: 1px solid transparent;
+  border-radius: 6px; color: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere;
+}
+.fc-root .fc-colloquium-ticket:hover, .fc-root .fc-colloquium-ticket[aria-current] { background: var(--accent); }
+.fc-root .fc-colloquium-ticket[aria-current] { border-color: var(--border); }
+.fc-root .fc-colloquium :focus-visible, .fc-root .fc-explainer :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.fc-root .fc-ticket-body h3 { font-size: 17px; margin: 0 0 12px; overflow-wrap: anywhere; }
+.fc-root .fc-ticket-sources, .fc-root .fc-colloquium-more, .fc-root .fc-ticket-actions { margin-top: 12px; }
+.fc-root .fc-ticket-sources summary, .fc-root .fc-colloquium-more summary { cursor: pointer; }
+.fc-root .fc-ticket-sources .fc-label { margin-top: 10px; }
+.fc-root .fc-colloquium-outcome { font-weight: 600; }
+@container (min-width: 660px) {
+  .fc-root .fc-colloquium-grid { grid-template-columns: minmax(10rem, 15rem) minmax(0, 1fr); align-items: start; }
+  .fc-root .fc-colloquium-tickets { max-height: 63vh; }
+}
+@container (min-width: 900px) {
+  .fc-root .fc-study-layout:has(.fc-explainer:not([hidden])) { grid-template-columns: minmax(0, 1fr) minmax(17rem, .74fr); }
+  .fc-root .fc-review-layout:has(.fc-explainer:not([hidden])) { max-width: 76rem; margin-block: 0 auto; }
+}
 /* A width-based minimum keeps short cards 16:9 without constraining long answers. */
 .fc-root .fc-review-card { box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: 56.25cqw; padding: 32px; border: 1px solid var(--border, #8885); border-radius: 12px; background: var(--card, var(--background, transparent)); }
 .fc-root .fc-review-title { font-size: 16px; font-weight: 600; margin: 0 0 16px; line-height: 1.5; }

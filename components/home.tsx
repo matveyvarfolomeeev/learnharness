@@ -2,6 +2,8 @@
 
 import { MASTERY_LABELS, type MasteryState } from "@/src/core";
 import { ProjectPicker } from "./projects";
+import Link from "next/link";
+import { usePlugins } from "./plugins";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -44,6 +46,8 @@ export function Home({
 }) {
 	const [masteryFilter, setMasteryFilter] = useState<MasteryState | "all">("all");
 	const [projectId, setProjectId] = useState(initialProject);
+	const { snapshot: plugins } = usePlugins();
+	const colloquium = plugins.plugins.some(plugin => plugin.info.id === "flashcards" && plugin.views.some(view => view.id === "colloquium"));
 	useEffect(() => { setProjectId(initialProject); }, [initialProject]);
 	const controller = useOptionalInteractionLayers();
 	const router = useRouter();
@@ -231,7 +235,11 @@ export function Home({
 					    send consumes it). Practice mode with nothing picked
 					    shows the pick HINT so the affordance is discoverable;
 					    teaching mode with nothing picked renders nothing. */}
-					<div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-background/95 p-2"><div className="min-w-0 flex-1"><ProjectPicker value={projectId} onChange={setProjectId} disabled={busy} /></div>{rendering && <select aria-label="Показать знания на графе" className="min-h-9 max-w-full rounded border border-border bg-background px-2 text-xs" value={masteryFilter} onChange={(e) => setMasteryFilter(e.target.value as MasteryState | "all")}><option value="all">На графе: все знания</option>{Object.entries(MASTERY_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>}</div>
+					<div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-background/95 p-2">
+						<div className="min-w-0 flex-1"><ProjectPicker value={projectId} onChange={setProjectId} disabled={busy} /></div>
+						{projectId && colloquium && <Link href={`/plugins/flashcards/colloquium?project=${encodeURIComponent(projectId)}`} className="inline-flex min-h-9 items-center rounded border border-border px-3 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">Коллоквиум</Link>}
+						{rendering && <select aria-label="Показать знания на графе" className="min-h-9 max-w-full rounded border border-border bg-background px-2 text-xs" value={masteryFilter} onChange={(e) => setMasteryFilter(e.target.value as MasteryState | "all")}><option value="all">На графе: все знания</option>{Object.entries(MASTERY_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>}
+					</div>
 					<ComposerActions
 						picker={(practiceProps.length > 0 || mode === "practice") && (
 							<NodePickerControl

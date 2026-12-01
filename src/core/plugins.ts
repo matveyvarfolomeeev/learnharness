@@ -78,7 +78,9 @@ export interface PluginLearningData {
 	getSession(id: string): ChatRecord | null;
 	/** Read the current graph projection and raw records, without a second query
 	 * language. This is not a complete learner-response transcript. */
-	graph(): GraphSnapshot;
+	graph(projectId?: string): GraphSnapshot;
+	/** Projects available for scoping saved learning material. */
+	listProjects?(): readonly { id: string; name: string; parentId?: string }[];
 	/** Read graph ledger/metadata JSON using the host's current file interpretation.
 	 * Host validation/version guards apply; unknown file names throw. */
 	readGraphFile<K extends keyof PluginGraphFileData>(name: K): PluginGraphFileData[K];
