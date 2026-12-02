@@ -1,5 +1,6 @@
 // Page-bound review, using only the public plugin UI and RPC contracts.
 import { explanationButton } from './quick-explanation.js';
+import { mountCardCheck } from './card-check.js';
 const ratings = ["Again", "Hard", "Good", "Easy"];
 const ratingOptions = label => {
   const color = `var(--fc-rating-${label.toLowerCase()})`;
@@ -106,7 +107,10 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
         error.setAttribute("role", "alert");
         card.append(answer); footer.append(actions, error);
         if (count !== undefined) bottom.append(el("p", "fc-review-remaining", count));
-        return { answer, actions, error };
+        const closeCheck = ticket.checkable ? mountCardCheck({
+          ctx, cueId: ticket.cueId, actions, footer, signal: cs, el, button, markdown, lifetime,
+        }) : undefined;
+        return { answer, actions, error, closeCheck };
       }
       function control(parent, label, action, cs, hint, options = {}) {
         const wrapper = el("div", "fc-rating"); parent.append(wrapper);
@@ -126,11 +130,12 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
         const cs = reset(), index = practiceIndex, cue = practiceCards[index];
         if (!cue) { footer.append(el("p", "fc-review-meta", "Practice complete.")); return; }
         const remaining = practiceCards.length - index - 1;
-        const { answer, actions } = question(cue, cs, `${remaining} ${remaining === 1 ? 'card' : 'cards'} remaining`);
+        const { answer, actions, closeCheck } = question(cue, cs, `${remaining} ${remaining === 1 ? 'card' : 'cards'} remaining`);
         let revealButton;
         revealAction = () => {
           if (revealed || cs.aborted || index !== practiceIndex) return;
           focusOwned(); revealed = true;
+          closeCheck?.();
           title.textContent = cue.propositionName; title.hidden = false;
           markdown(answer, cue.answer, cs);
           revealButton.dispose(); actions.replaceChildren();
@@ -165,7 +170,7 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
             return;
           }
           const ticket = result.ticket;
-          const { answer, actions, error } = question(ticket, cs, result.remaining === undefined ? undefined : `${result.remaining} ready`);
+          const { answer, actions, error, closeCheck } = question(ticket, cs, result.remaining === undefined ? undefined : `${result.remaining} ready`);
           let revealButton, retryButton, revealBusy = false, ratingBusy = false;
           const requests = new Map();
           const failed = cause => {
@@ -181,6 +186,7 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
               const result = await ctx.call("reveal-review", { ticketId: ticket.id });
               if (cs.aborted) return;
               revealed = true; error.textContent = "";
+              closeCheck?.();
               title.textContent = ticket.propositionName; title.hidden = false;
               markdown(answer, result.answer, cs);
               focusOwned();
@@ -229,7 +235,7 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
       }
       const keydown = event => {
         const target = event.target;
-        if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || target?.closest?.(".fc-explainer,input,textarea,select,a,[contenteditable]:not([contenteditable=false])")) return;
+        if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || target?.closest?.(".fc-explainer,.fc-card-check,input,textarea,select,a,[contenteditable]:not([contenteditable=false])")) return;
         const space = event.code === "Space" || event.key === " ";
         // No Space chord may activate our scheduled rating controls, including
         // modified or repeated events. Editors and IME retain their own keys.

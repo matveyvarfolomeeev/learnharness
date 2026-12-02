@@ -5,7 +5,7 @@ const { openStore } = require('./store.cjs');
 const scheduler = require('./scheduler.cjs');
 const { statistics } = require('./statistics.cjs');
 const fileGeneration = require('./file-generation.cjs');
-const { registerColloquium } = require('./colloquium.cjs');
+const { registerColloquium, formulationTargets } = require('./colloquium.cjs');
 
 const { graphInstructions: instructions, graphPromptFor: promptFor } = require('./generation-prompts.cjs');
 const resultSchema = {
@@ -139,7 +139,8 @@ function activate(ctx) {
   function view() {
     alive(); const s = store.get(), live = liveIds(s), now = Date.now();
     const newCounts = counts(s, now);
-    const propositions = Object.values(s.propositions).map(p => ({ ...p, memberships: memberships(s, p.id), archived: !live.has(p.id) }));
+    const checkable = formulationTargets(s);
+    const propositions = Object.values(s.propositions).map(p => ({ ...p, memberships: memberships(s, p.id), archived: !live.has(p.id), ...(checkable.has(p.id) ? { checkable: true } : {}) }));
     const decks = s.decks.map(d => ({ ...d, newToday: newCounts[d.id], due: propositions.filter(p => !p.archived && d.propositionIds.includes(p.id) && p.cues.some(c => !c.deleted) && p.schedule.state !== 0 && scheduler.isDue(p.schedule, now, s.settings.dayStart)).length }));
     const b = s.batches.at(-1);
     const batch = b ? { ...b, kind: b.kind ?? 'graph', chunks: b.chunks.map(c => {
@@ -547,7 +548,8 @@ function activate(ctx) {
     const chosen = ([1, 3].includes(p.schedule.state) && active.find(c => c.id === p.learningCueId)) || scheduler.chooseCue(active);
     const id = randomUUID();
     tickets.set(id, { id, propositionId: p.id, cueId: chosen.id, version: p.version, settingsHash: reviewConfiguration(s.settings), day: scheduler.studyDay(now, s.settings.dayStart), scope: structuredClone(scope), admittingDeckId, revealed: false });
-    return { ticket: { id, propositionId: p.id, cueId: chosen.id, question: chosen.question, propositionName: p.name }, remaining };
+    const checkable = formulationTargets(s).has(p.id);
+    return { ticket: { id, propositionId: p.id, cueId: chosen.id, question: chosen.question, propositionName: p.name, ...(checkable ? { checkable } : {}) }, remaining };
   });
   register('reveal-review', ({ ticketId }) => {
     const now = Date.now();

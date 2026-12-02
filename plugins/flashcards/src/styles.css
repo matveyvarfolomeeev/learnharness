@@ -109,6 +109,19 @@
 .fc-root .fc-ticket-sources summary, .fc-root .fc-colloquium-more summary { cursor: pointer; }
 .fc-root .fc-ticket-sources .fc-label { margin-top: 10px; }
 .fc-root .fc-colloquium-outcome { font-weight: 600; }
+.fc-root .fc-colloquium-formulations {
+  margin-top: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card);
+}
+.fc-root .fc-colloquium-formulations h3 { font-weight: 600; margin-bottom: 5px; }
+.fc-root .fc-colloquium-formulations p:empty, .fc-root .fc-card-check p:empty { display: none; }
+.fc-root .fc-colloquium-deck-link { margin-top: 10px; }
+.fc-root .fc-colloquium-deck-link > .fc-button { margin-right: 8px; }
+.fc-root .fc-card-check {
+  width: 100%; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); text-align: left;
+}
+.fc-root .fc-card-check textarea.fc-input { min-height: 84px; }
+.fc-root .fc-card-check p { margin: 8px 0 0; }
+.fc-root .fc-card-feedback { margin-top: 8px; }
 @container (min-width: 660px) {
   .fc-root .fc-colloquium-grid { grid-template-columns: minmax(10rem, 15rem) minmax(0, 1fr); align-items: start; }
   .fc-root .fc-colloquium-tickets { max-height: 63vh; }

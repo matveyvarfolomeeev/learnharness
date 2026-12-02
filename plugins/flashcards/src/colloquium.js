@@ -43,15 +43,11 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
     wrapper.append(el('span', 'fc-label', label), input); parent.append(wrapper);
     return input;
   }
-  async function openPractice(scope, signal, weak = false) {
+  async function openPractice(scope, signal) {
     const snapshot = await ctx.call('get-state');
     if (signal.aborted) return;
-    let cards = buildPracticeCards(snapshot, scope);
-    if (weak) {
-      const weakIds = new Set(snapshot.propositions.flatMap(target => target.cues.filter(cue => cue.latestRating === 1 || cue.latestRating === 2).map(cue => cue.id)));
-      cards = cards.filter(card => weakIds.has(card.cueId) || scope.weakCueIds.includes(card.cueId));
-    }
-    if (!cards.length) throw new Error(weak ? 'Пока нет карточек с отмеченными затруднениями.' : 'В этой подборке пока нет карточек.');
+    const cards = buildPracticeCards(snapshot, scope);
+    if (!cards.length) throw new Error('В этой подборке пока нет карточек.');
     review.openPractice(cards);
   }
   async function loadList() {
@@ -92,11 +88,16 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
     const columns = el('div', 'fc-colloquium-fields');
     const project = select(columns, 'Проект', [['', 'Без проекта'], ...options.projects.map(item => [item.id, item.name])], selectedProject?.id ?? '');
     const date = field(columns, 'Дата коллока', '', 'date');
-    const deck = select(form, 'Колода Flashcards', [['', 'Создать колоду'], ...options.decks.map(item => [item.id, item.name])], '');
+    const deckOptions = options.decks.map(item => [item.id, item.name]);
+    const deck = select(form, 'Колода пробелов доказательств', [['', 'Создать после первой ошибки'], ...deckOptions], '');
     form.insertBefore(columns, deck.closest('label'));
     const list = field(form, 'Билеты · один на строку', '', 'textarea');
     list.maxLength = 100_000;
     list.placeholder = 'Вставь официальный список с номерами или составь его из материалов.';
+    const formulas = field(form, 'Формулировки · одна на строку', '', 'textarea');
+    formulas.maxLength = 100_000;
+    formulas.placeholder = 'Пресет найдёт список формулировок в материалах.';
+    const formulaDeck = select(form, 'Колода формулировок', [['', 'Собрать из материалов'], ...deckOptions], '');
     const attachments = el('div', 'fc-colloquium-attachments');
     const filesInput = field(attachments, 'Материалы курса · PDF или текст', '', 'file');
     filesInput.multiple = true; filesInput.accept = '.pdf,.txt,.md,.tex,.csv';
@@ -132,22 +133,106 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
     form.append(attachments, actions);
     button(actions, 'Предложить билеты', run('Составляю список по материалам…', async () => {
       const proposal = await ctx.call('colloquium-propose', { projectId: project.value, files });
-      if (!signal.aborted) { list.value = proposal.titles.join('\n'); list.focus(); }
+      if (!signal.aborted) {
+        list.value = proposal.titles.join('\n');
+        formulas.value = proposal.formulations.join('\n');
+        (list.value ? list : formulas).focus();
+      }
     }), signal);
     const id = crypto.randomUUID();
     button(actions, 'Создать подготовку', run('Сохраняю список и колоду…', async () => {
-      const record = await ctx.call('colloquium-create', { id, name: name.value, projectId: project.value, titles: list.value, date: date.value, deckId: deck.value, files });
-      if (!signal.aborted) study(record);
+      if (files.length && !list.value.trim() && !formulas.value.trim() && !formulaDeck.value) {
+        const proposal = await ctx.call('colloquium-propose', { projectId: project.value, files });
+        if (signal.aborted) return;
+        list.value = proposal.titles.join('\n');
+        formulas.value = proposal.formulations.join('\n');
+      }
+      const record = await ctx.call('colloquium-create', { id, name: name.value, projectId: project.value, titles: list.value,
+        formulations: formulas.value, date: date.value, deckId: deck.value, formulationDeckId: formulaDeck.value, files });
+      if (!signal.aborted) study(record, undefined, 'read', true);
     }), signal, { variant: 'default' });
     root.append(form);
   }
-  function study(record, selectedId, mode = 'read') {
+  function formulationControls(header, record, signal, startOnCreate) {
+    let progress = record.formulation;
+    const section = el('section', 'fc-colloquium-formulations');
+    const status = el('p', 'fc-muted'); status.setAttribute('role', 'status');
+    const error = el('p', 'fc-error'); error.setAttribute('role', 'alert');
+    const actions = el('div', 'fc-actions');
+    const linkForm = el('div', 'fc-colloquium-deck-link'); linkForm.hidden = true;
+    section.append(el('h3', '', 'Формулировки'), status, error, actions, linkForm);
+    header.append(section);
+    let timer;
+    const clearPoll = () => { if (timer !== undefined) clearTimeout(timer); timer = undefined; };
+    signal.addEventListener('abort', clearPoll, { once: true });
+    const protect = action => async () => {
+      try { await action(); }
+      catch (cause) { if (!signal.aborted) error.textContent = cause instanceof Error ? cause.message : String(cause); }
+    };
+    const changeGeneration = operation => protect(async () => {
+      const updated = await ctx.call(operation, { id: record.id });
+      if (!signal.aborted) render(updated);
+    });
+    const start = changeGeneration('colloquium-formulations-start');
+    const buildSlot = el('span'), stopSlot = el('span'), practiceSlot = el('span'), scheduledSlot = el('span'), linkSlot = el('span');
+    actions.append(buildSlot, stopSlot, practiceSlot, scheduledSlot, linkSlot);
+    const build = button(buildSlot, 'Собрать формулировки', start, signal, { variant: 'default' });
+    button(stopSlot, 'Остановить сборку', changeGeneration('colloquium-formulations-stop'), signal);
+    button(practiceSlot, 'Повторить формулировки', protect(() => openPractice({ deckIds: [progress.deckId] }, signal)), signal);
+    button(scheduledSlot, 'По расписанию', () => review.open({ deckIds: [progress.deckId] }), signal);
+    button(linkSlot, 'Выбрать готовую колоду', protect(async () => {
+      const { decks } = await ctx.call('colloquium-list');
+      if (signal.aborted) return;
+      linkForm.replaceChildren();
+      linkForm.hidden = false;
+      const selection = select(linkForm, 'Колода формулировок', decks.filter(item => item.id !== record.deckId).map(item => [item.id, item.name]));
+      button(linkForm, 'Привязать колоду', protect(async () => {
+        const updated = await ctx.call('colloquium-link-formulations', { id: record.id, deckId: selection.value });
+        if (!signal.aborted) { linkForm.hidden = true; render(updated); }
+      }), signal, { disabled: !selection.options.length });
+      button(linkForm, 'Отмена', () => { linkForm.hidden = true; }, signal);
+    }), signal);
+    function render(updated) {
+      progress = updated;
+      const { busy, ready, total, missing, canStart } = progress;
+      build.update({ label: ready ? 'Продолжить сборку' : 'Собрать формулировки' });
+      buildSlot.hidden = busy || !canStart;
+      stopSlot.hidden = !busy;
+      practiceSlot.hidden = scheduledSlot.hidden = !ready;
+      linkSlot.hidden = busy || Boolean(ready);
+      if (linkSlot.hidden) linkForm.hidden = true;
+      status.textContent = [
+        busy ? 'Собираю карточки из материалов…' : '',
+        total ? `Готово ${ready} из ${total}` : '',
+        missing ? `В тексте не найден полный ответ на ${missing} пунктов` : '',
+        !busy && !ready && !canStart ? 'Выбери готовую колоду формулировок' : '',
+      ].filter(Boolean).join(' · ');
+      error.textContent = progress.error ?? '';
+      clearPoll();
+      if (busy) timer = setTimeout(refresh, 1500);
+    }
+    async function refresh() {
+      try {
+        const current = await ctx.call('colloquium-formulations-status', { id: record.id });
+        if (!signal.aborted) render(current);
+      } catch (cause) {
+        if (!signal.aborted) {
+          render(progress);
+          error.textContent = cause instanceof Error ? cause.message : String(cause);
+        }
+      }
+    }
+    render(progress);
+    if (startOnCreate && progress.canStart && !progress.busy) void start();
+    else if (!progress.busy) void refresh();
+  }
+  function study(record, selectedId, mode = 'read', startFormulations = false) {
     const previousList = root.querySelector('.fc-colloquium-tickets');
     const listScrollTop = previousList?.dataset.preparationId === record.id ? previousList.scrollTop : 0;
     const { signal, run } = begin();
     const item = record.tickets.find(candidate => candidate.id === selectedId) ??
       record.tickets.find(candidate => !candidate.viewed) ?? record.tickets[0];
-    const payload = { id: record.id, ticketId: item.id };
+    const payload = { id: record.id, ticketId: item?.id };
     const scope = { deckIds: [record.deckId] };
     const available = record.tickets.filter(candidate => candidate.outline);
     const pending = record.tickets.length - available.length;
@@ -155,7 +240,7 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
     button(actions, 'Мои подготовки', loadList, signal, { variant: 'ghost' });
     const header = el('header', 'fc-colloquium-header');
     header.append(el('h2', '', record.name), el('p', 'fc-muted', [
-      `Просмотрел ${record.viewed} из ${record.total}`, `Ответил сам ${record.recalled} из ${record.total}`,
+      ...(record.total ? [`Готово билетов ${available.length} из ${record.total}`, `Просмотрел ${record.viewed} из ${record.total}`, `Ответил сам ${record.recalled} из ${record.total}`] : []),
       record.date ? `Коллок ${record.date.split('-').reverse().join('.')}` : '',
     ].filter(Boolean).join(' · ')));
     const tools = el('div', 'fc-actions');
@@ -166,20 +251,26 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
       const candidates = weak.length ? weak : pool;
       if (candidates.length) study(record, candidates[Math.floor(Math.random() * candidates.length)].id, 'recall');
     };
-    if (pending) button(tools, `Подготовить следующие ${Math.min(pending, 5)}`, run('Готовлю короткие ответы и карточки…', async () => {
+    if (pending) button(tools, `Подготовить следующие ${Math.min(pending, 5)}`, run('Готовлю короткие ответы на билеты…', async () => {
       const firstPending = record.tickets.find(candidate => !candidate.outline);
       const updated = await ctx.call('colloquium-prepare', { id: record.id });
       if (!signal.aborted) study(updated, firstPending.id);
     }), signal, { variant: 'default' });
     if (available.length) button(tools, 'Билет вслепую', next, signal);
-    if (record.deckAvailable) {
-      button(tools, 'Прогнать колоду', run('Открываю колоду…', () => openPractice(scope, signal)), signal);
-      button(tools, 'Повторить слабые', run('Собираю карточки на пробелы…', () => openPractice({
-        ...scope, weakCueIds: record.tickets.filter(candidate => ['partial', 'gap'].includes(candidate.lastCheck?.result)).flatMap(candidate => candidate.cueIds),
-      }, signal, true)), signal);
-      button(tools, 'По расписанию', () => review.open(scope), signal);
-    }
+    const gapCueIds = [...new Set(record.tickets.flatMap(candidate => candidate.gapCueIds ?? []))];
+    if (record.deckAvailable && gapCueIds.length) button(tools, 'Повторить ошибки',
+      run('Открываю карточки на пробелы…', () => openPractice({ ...scope, cueIds: gapCueIds }, signal)), signal);
     header.append(tools);
+    root.append(actions, header);
+    formulationControls(header, record, signal, startFormulations);
+    const more = el('details', 'fc-colloquium-more');
+    more.append(el('summary', '', 'Добавить билеты'));
+    const extra = field(more, 'Новые билеты · один на строку', '', 'textarea'); extra.maxLength = 100_000;
+    button(more, 'Добавить', run('Добавляю билеты…', async () => {
+      const updated = await ctx.call('colloquium-add-tickets', { id: record.id, titles: extra.value });
+      if (!signal.aborted) study(updated, item?.id, mode);
+    }), signal);
+    if (!item) { root.append(more); return; }
     const layout = el('div', 'fc-study-layout fc-ticket-layout');
     const nav = el('nav', 'fc-colloquium-tickets'); nav.setAttribute('aria-label', 'Билеты');
     nav.dataset.preparationId = record.id;
@@ -195,7 +286,7 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
     body.append(heading);
     layout.append(body);
     const content = el('div', 'fc-colloquium-grid'); content.append(nav, layout);
-    root.append(actions, header, content);
+    root.append(content);
     nav.scrollTop = listScrollTop;
     if (selectedId) heading.focus({ preventScroll: true });
     const ticketActions = el('div', 'fc-actions fc-ticket-actions');
@@ -217,7 +308,7 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
       }
     }
     if (!item.outline) {
-      button(ticketActions, 'Подготовить ответ и карточки', update('colloquium-prepare', 'Готовлю билет…'), signal, { variant: 'default' });
+      button(ticketActions, 'Подготовить ответ', update('colloquium-prepare', 'Готовлю билет…'), signal, { variant: 'default' });
     } else if (mode === 'recall') {
       const input = field(body, 'Ответ по памяти', '', 'textarea'); input.maxLength = 12_000;
       let dictation;
@@ -240,6 +331,7 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
         if (item.lastCheck.card && !item.lastCheck.cardAdded) {
           button(ticketActions, 'Карточка на пробел', update('colloquium-gap-card', 'Добавляю карточку…', { at: item.lastCheck.at }), signal, { variant: 'default' });
         }
+        if (item.lastCheck.cardAdded) body.append(el('p', 'fc-muted', 'Карточка на пропущенный шаг в «Повторить ошибки».'));
         button(ticketActions, 'Следующий билет', next, signal);
       } else {
         answerGuide();
@@ -248,19 +340,12 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
       }
       explanationButton({ ctx, parent: ticketActions, layout, source: payload, signal, button, markdown,
         label: 'Разобрать', title: 'Разобрать билет' });
-      if (item.cueIds.length && record.deckAvailable) button(ticketActions, 'Карточки билета',
-        run('Открываю карточки билета…', () => openPractice({ ...scope, cueIds: item.cueIds }, signal)), signal);
+      if (item.gapCueIds?.length && record.deckAvailable) button(ticketActions, 'Карточки на ошибки билета',
+        run('Открываю карточки билета…', () => openPractice({ ...scope, cueIds: item.gapCueIds }, signal)), signal);
       button(ticketActions, 'Ответить по памяти', () => study(record, item.id, 'recall'), signal);
       if (mode === 'result') button(ticketActions, 'К краткому ответу', () => study(record, item.id), signal);
     }
     body.append(ticketActions);
-    const more = el('details', 'fc-colloquium-more');
-    more.append(el('summary', '', 'Добавить билеты'));
-    const extra = field(more, 'Новые билеты · один на строку', '', 'textarea'); extra.maxLength = 100_000;
-    button(more, 'Добавить', run('Добавляю билеты…', async () => {
-      const updated = await ctx.call('colloquium-add-tickets', { id: record.id, titles: extra.value });
-      if (!signal.aborted) study(updated, item.id, mode);
-    }), signal);
     root.append(more);
   }
   void loadList();

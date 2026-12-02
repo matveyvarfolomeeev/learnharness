@@ -146,6 +146,37 @@ test('same-handle content replay stays open; late old question and cleanup canno
   } finally { h.dispose(); }
 });
 
+test('model checking a formulation keeps the reference hidden and review ratings separate', async () => {
+  for (const practice of [false, true]) {
+    const h = await setup();
+    try {
+      const cue = { cueId: 'formula-cue', propositionName: 'Ф1', question: 'Формулировка?', checkable: true };
+      h.overrides['next-review'] = () => ({ ticket: { ...cue, id: 'formula-ticket' } });
+      h.overrides['colloquium-formulation-check'] = () => ({ result: 'partial', feedback: 'Пропущено одно из условий.' });
+      if (practice) h.controller.openPractice([{ ...cue, answer: 'SECRET ANSWER' }]);
+      else h.controller.open({});
+      await flush();
+      h.click('Сверить мой ответ');
+      const panel = h.root.querySelector('.fc-card-check');
+      const input = panel.querySelector('textarea'); input.value = 'Ответ по памяти.';
+      h.click('Проверить ответ'); await flush();
+      assert.match(panel.textContent, /Частично верно/);
+      assert.match(panel.textContent, /Пропущено одно из условий/);
+      assert.doesNotMatch(h.root.textContent, /SECRET ANSWER/);
+      assert.deepEqual(h.calls.filter(([operation]) => operation === 'colloquium-formulation-check'), [
+        ['colloquium-formulation-check', { cueId: 'formula-cue', response: 'Ответ по памяти.' }],
+      ]);
+      assert.ok(h.calls.every(([operation]) => operation !== 'reveal-review' && operation !== 'rate-review'));
+      h.key(input, 'Escape');
+      assert.equal(panel.hidden, true);
+      h.click('Reveal answer'); await flush();
+      assert.match(h.card.textContent, /SECRET ANSWER/);
+      assert.equal(h.root.querySelector('.fc-card-check'), null);
+      assert.ok(h.calls.every(([operation]) => operation !== 'rate-review'));
+    } finally { h.dispose(); }
+  }
+});
+
 test('late old reveal after content replay cannot reveal or remove the fresh card', async () => {
   const h = await setup();
   try {

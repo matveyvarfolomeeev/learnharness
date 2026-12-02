@@ -1240,13 +1240,12 @@ test('colloquium saves project scope, source pages, recall outcomes and shared c
     const prompt = JSON.parse(request.context.messages[0].content); calls.push({ request, prompt });
     const data = prompt.tickets ? { tickets: prompt.tickets.map(({ id }) => ({
       id, outline: 'Формулировка и шаги.', sourceIds: [prompt.material.find(source => source.courseFile).id, 'fabricated'],
-      cards: [existing, { question: 'Как начать доказательство?', answer: 'Зафиксировать B.' }],
-    })) } : prompt.response ? { result: 'partial', feedback: '**Пропуск:** один порядок.', card: existing } : 'Короткое пояснение.';
+    })) } : prompt.response ? { result: prompt.response.startsWith('Полный') ? 'complete' : 'partial', feedback: '**Пропуск:** один порядок.', card: existing } : 'Короткое пояснение.';
     return { stopReason: 'stop', content: [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data) }] };
   };
   const created = await h.call('colloquium-create', input);
   assert.deepEqual(await h.call('colloquium-create', input), created, 'retry returns the same tickets and deck');
-  assert.equal(h.state().decks.length, 2);
+  assert.equal(h.state().decks.length, 1, 'preparing an outline does not create a gap deck');
   assert.deepEqual(created.tickets.map(ticket => ticket.title), input.titles.split('\n'));
   const ready = await h.call('colloquium-prepare', { id: input.id });
   assert.equal(calls.length, 1);
@@ -1254,7 +1253,7 @@ test('colloquium saves project scope, source pages, recall outcomes and shared c
   assert.ok(calls[0].prompt.material.every(part => !part.text.includes('unrelated')));
   const first = ready.tickets[0];
   assert.deepEqual(first.references.map(item => item.label), ['Лекция.pdf, с. 7']);
-  assert.ok(first.cueIds.includes(shared.cueId));
+  assert.deepEqual(first.cueIds, []);
   assert.deepEqual(h.disk().propositions[shared.propositionId].schedule, old);
   assert.equal(ready.viewed, 0); assert.equal(ready.recalled, 0);
   const target = { id: input.id, ticketId: first.id };
@@ -1262,20 +1261,121 @@ test('colloquium saves project scope, source pages, recall outcomes and shared c
   const checked = await h.call('colloquium-check', { ...target, response: 'Умножаем две матрицы.' });
   assert.equal(checked.recalled, 0);
   assert.equal(checked.tickets[0].lastCheck.result, 'partial');
+  assert.ok(checked.tickets[0].gapCueIds.includes(shared.cueId));
+  assert.equal(checked.tickets[0].lastCheck.cardAdded, true);
   const gap = { ...target, at: checked.tickets[0].lastCheck.at };
   await h.call('colloquium-gap-card', gap);
   await h.call('colloquium-gap-card', gap);
-  assert.equal(h.state().propositions.length, 2, 'the same card is reused across decks and tickets');
+  assert.equal(h.state().propositions.length, 1, 'the same card is reused across decks and retries');
   const explained = await h.call('colloquium-explain', { cueId: shared.cueId, history: [], question: 'Почему?' });
   assert.equal(explained.answer, 'Короткое пояснение.');
   assert.equal(calls.at(-1).request.model.thinkingLevel, 'low');
   assert.deepEqual(calls.at(-1).prompt.card, existing);
   assert.equal(calls.at(-1).prompt.ticket.title, first.title);
   assert.deepEqual(h.disk().propositions[shared.propositionId].schedule, old);
+  const legacy = h.disk();
+  delete legacy.colloquiums[0].tickets[0].gapCueIds;
+  h.dispose();
+  fs.writeFileSync(path.join(h.directory, 'flashcards.json'), JSON.stringify(legacy));
   h.activate();
   const resumed = await h.call('colloquium-get', { id: input.id });
   assert.equal(resumed.viewed, 1); assert.equal(resumed.tickets[0].lastCheck.cardAdded, true);
+  const complete = await h.call('colloquium-check', { ...target, response: 'Полный ответ.' });
+  assert.equal(complete.recalled, 1);
+  assert.deepEqual(complete.tickets[0].gapCueIds, [shared.cueId]);
+  assert.equal(h.state().propositions.length, 1, 'complete replies do not add cards');
   assert.equal((await h.call('colloquium-add-tickets', { id: input.id, titles: '№ 17. Определитель произведения\n№ 21. Подпространства' })).total, 3);
+});
+
+async function waitForFormulations(h, id) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const status = await h.call('colloquium-formulations-status', { id });
+    if (!status.busy) return status;
+    await flush();
+  }
+  assert.fail('Formulation generation did not settle');
+}
+
+test('explicit PDF lists produce both required sections and skip optional tasks', async t => {
+  const h = harness(t, graph());
+  const files = [{ name: 'Course.pdf', markdown: [
+    '--- Page 1 ---', 'Список определений и формулировок к коллоквиуму',
+    '1. Определение последова-', 'тельности и её предела.', '2. Критерий Коши.', '1',
+    '--- Page 2 ---', '## Список вопросов на доказательство',
+    '## 1. Доказательство единственности предела.', '## 2. Доказательство критерия Коши.',
+    '## Список дополнительных вопросов и задач', '1. Найти предел.',
+  ].join('\n\n') }];
+  assert.deepEqual(await h.call('colloquium-propose', { files }), {
+    titles: ['1. Доказательство единственности предела.', '2. Доказательство критерия Коши.'],
+    formulations: ['Ф1. Определение последовательности и её предела.', 'Ф2. Критерий Коши.'],
+  });
+  assert.equal(h.catalogReads, 0);
+});
+
+test('one formulation run builds all batches, resumes from saved cards, and checks recall before reveal', async t => {
+  const h = harness(t, graph());
+  const id = randomUUID();
+  const names = Array.from({ length: 6 }, (_, index) => 'Ф' + (index + 1) + '. Два определения и условия');
+  const files = [{ name: 'Course.pdf', markdown: '--- Page 7 ---\n\nФ1 Два определения и условия\n\nОба определения полностью с условиями.' }];
+  const created = await h.call('colloquium-create', { id, name: 'Линал', formulations: names.join('\n'), files });
+  assert.equal(created.total, 0);
+  assert.equal(created.formulation.canStart, true);
+  assert.deepEqual(h.state().decks, []);
+  const calls = [];
+  let failSecond = true;
+  h.completeModel = request => {
+    const input = JSON.parse(request.context.messages[0].content); calls.push(input);
+    if (failSecond && calls.length === 2) return { stopReason: 'error', errorMessage: 'Synthetic interruption' };
+    const data = input.formulations ? { formulations: input.formulations.map(({ id }) => ({
+      id, answer: 'Первое определение. Второе определение с условиями.', sourceIds: [input.material[0].id],
+    })) } : { result: 'partial', feedback: 'Пропущено условие второго определения.', answer: 'ignored' };
+    return { stopReason: 'stop', content: [{ type: 'text', text: JSON.stringify(data) }] };
+  };
+  assert.equal((await h.call('colloquium-formulations-start', { id })).busy, true);
+  await h.call('colloquium-formulations-start', { id });
+  const partial = await waitForFormulations(h, id);
+  assert.equal(partial.ready, 5);
+  assert.match(partial.error, /Synthetic interruption/);
+  const scope = { deckIds: [partial.deckId] };
+  await h.grade(scope);
+  const preserved = structuredClone(h.disk().propositions);
+  failSecond = false;
+  h.activate();
+  await h.call('colloquium-formulations-start', { id });
+  const done = await waitForFormulations(h, id);
+  assert.equal(done.ready, 6);
+  assert.equal(done.canStart, false);
+  assert.equal(done.deckId, partial.deckId);
+  assert.deepEqual(calls.map(call => call.formulations.length), [5, 1, 1]);
+  assert.equal(h.state().decks.length, 1);
+  for (const [pid, old] of Object.entries(preserved)) assert.deepEqual(h.disk().propositions[pid], old);
+  const { ticket } = await h.call('next-review', scope);
+  assert.equal(ticket.checkable, true);
+  assert.equal(Object.hasOwn(ticket, 'answer'), false);
+  const snapshot = h.disk();
+  const checked = await h.call('colloquium-formulation-check', { cueId: ticket.cueId, response: 'Мой ответ по памяти.' });
+  assert.deepEqual(checked, { result: 'partial', feedback: 'Пропущено условие второго определения.' });
+  assert.match(calls.at(-1).reference, /Первое определение.*Второе определение/);
+  assert.deepEqual(h.disk(), snapshot);
+  assert.match((await h.call('reveal-review', { ticketId: ticket.id })).answer, /Источник: Course.pdf, с. 7/);
+});
+
+test('an existing formulation deck can be linked without generation or changing its schedule', async t => {
+  const h = harness(t, graph());
+  const id = randomUUID();
+  await h.call('create-deck', { name: 'Ф1–Ф26' });
+  const deckId = h.state().decks[0].id;
+  const card = await h.call('create-card', { name: 'Ф1', question: 'Формулировка?', answer: 'Полный ответ.', deckId, requestId: randomUUID() });
+  await h.grade({ deckIds: [deckId] });
+  const original = h.disk().propositions[card.propositionId];
+  await h.call('colloquium-create', { id, name: 'Коллоквиум', titles: 'Доказательство' });
+  const linked = await h.call('colloquium-link-formulations', { id, deckId });
+  assert.equal(linked.ready, 1);
+  assert.equal(linked.canStart, false);
+  assert.equal((await h.call('colloquium-formulations-start', { id })).busy, false);
+  assert.deepEqual(h.disk().propositions[card.propositionId], original);
+  assert.equal(h.state().propositions.find(target => target.id === card.propositionId).checkable, true);
+  assert.equal(h.catalogReads, 0);
 });
 
 test('unusable preparation results do not publish partial outlines or cards', async t => {
