@@ -142,6 +142,8 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
     root.append(form);
   }
   function study(record, selectedId, mode = 'read') {
+    const previousList = root.querySelector('.fc-colloquium-tickets');
+    const listScrollTop = previousList?.dataset.preparationId === record.id ? previousList.scrollTop : 0;
     const { signal, run } = begin();
     const item = record.tickets.find(candidate => candidate.id === selectedId) ??
       record.tickets.find(candidate => !candidate.viewed) ?? record.tickets[0];
@@ -180,6 +182,7 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
     header.append(tools);
     const layout = el('div', 'fc-study-layout fc-ticket-layout');
     const nav = el('nav', 'fc-colloquium-tickets'); nav.setAttribute('aria-label', 'Билеты');
+    nav.dataset.preparationId = record.id;
     for (const candidate of record.tickets) {
       const row = el('button', 'fc-colloquium-ticket'); row.type = 'button';
       row.append(el('span', '', candidate.title), el('span', 'fc-muted', ticketState(candidate)));
@@ -193,6 +196,7 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
     layout.append(body);
     const content = el('div', 'fc-colloquium-grid'); content.append(nav, layout);
     root.append(actions, header, content);
+    nav.scrollTop = listScrollTop;
     if (selectedId) heading.focus({ preventScroll: true });
     const ticketActions = el('div', 'fc-actions fc-ticket-actions');
     const update = (operation, label, input, nextMode = mode) => run(label, async () => {
