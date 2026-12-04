@@ -1,6 +1,7 @@
 'use strict';
 const { createHash, randomUUID } = require('node:crypto');
 const { readCourseLists, numberedFormulation } = require('./course-lists.cjs');
+const { registerGraphImport } = require('./colloquium-graph.cjs');
 
 const ticketAnswerPrompt = [
   'Напиши связный ответ, который можно пересказать на устном коллоквиуме. Прочитай весь билет и ответь на каждый запрошенный вопрос по порядку. Объединяй связанные части под одним коротким содержательным заголовком ###. В одном разделе раскрывай одну тему. Начинай с нужных условий и утверждения, затем объясняй вывод или доказательство полными предложениями. Пример разбирай отдельно, если его просит билет.',
@@ -282,6 +283,7 @@ function registerColloquium({ ctx, register, store, change, resolveModel, liveId
     projects: projects(),
   }));
   register('colloquium-get', ({ id }) => detail(exam(store.get(), id)));
+  registerGraphImport({ ctx, register, store, change, exam, projects });
   register('colloquium-propose', ({ files, projectId }) => proposeLists(documentsFrom(files), projectId));
   register('colloquium-formulations-status', ({ id }) => formulationProgress(exam(store.get(), id)));
   register('colloquium-create', ({ id, name, projectId, deckId, formulationDeckId, date, titles, formulations, files }) => {

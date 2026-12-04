@@ -96,6 +96,8 @@
 .fc-root .fc-colloquium h2, .fc-root .fc-colloquium-header h2 { font-weight: 600; }
 .fc-root .fc-colloquium-header h2, .fc-root .fc-colloquium-setup h2 { font-size: 18px; margin: 0 0 8px; }
 .fc-root .fc-colloquium-header p { margin: 0 0 10px; }
+.fc-root .fc-colloquium-header .fc-colloquium-graph-status { margin-top: 8px; overflow-wrap: anywhere; }
+.fc-root .fc-colloquium-graph-status:empty { display: none; }
 .fc-root .fc-colloquium-saved-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .fc-root .fc-study-panel { min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
 .fc-root .fc-colloquium-setup { max-width: 50rem; }

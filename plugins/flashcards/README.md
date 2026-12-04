@@ -48,6 +48,8 @@ Open Flashcards from its stacked-card icon in the sidebar. Select propositions i
 
 «Подготовить следующие» сохраняет ответы к билетам на доказательства. Части ответа идут по порядку вопроса, основные формулы вынесены в отдельные строки. «Пересобрать ответ» обновляет один ответ. «Пересобрать готовые» обновляет все подготовленные ответы в фоне. При остановке можно продолжить с оставшихся билетов. Отметки, проверки и карточки остаются доступны. «Билет вслепую» проверяет целый ответ по памяти. Карточка на пропущенный шаг появляется в «Повторить ошибки».
 
+«В граф знаний» передаёт формулировки и готовые доказательства в штатный импорт выбранного проекта. Источник можно найти в графе по названию коллоквиума. Экстрактор переиспользует совпадающие утверждения. Сам факт импорта не считается проверкой знаний.
+
 First-generation cards join a deck named after their original source. Initial names use public chat titles or notes-file basenames; host imported-source rename overrides are not yet exposed by the learning reader. Rename collections locally, create custom decks and change memberships without changing core sources. One proposition can occur in multiple decks while keeping one collection, schedule and history. Keep at least one membership when changing memberships. Deletion is a separate, explicit operation that removes Flashcards content, never learning-graph nodes.
 
 ### Write cards by hand

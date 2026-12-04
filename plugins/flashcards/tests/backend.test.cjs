@@ -88,7 +88,11 @@ function harness(t, initialGraph = graph('p1')) {
   h.activate = () => {
     h.dispose(); handlers = new Map(); controller = new AbortController();
     activate({ dataDirectory: directory, signal: controller.signal,
-      workers: workers.service, learning: { graph: id => structuredClone(h.projectGraphs?.[id] ?? h.graph), listProjects: () => h.projects ?? [] },
+      workers: workers.service, learning: {
+        graph: id => structuredClone(h.projectGraphs?.[id] ?? h.graph),
+        listProjects: () => h.projects ?? [],
+        readGraphFile: () => h.noteSources ?? [],
+      },
       inference: {
         catalog: async () => { h.catalogReads++; return h.resolveCatalog ? h.resolveCatalog() : structuredClone(h.catalog); },
         complete: async request => h.completeModel(request),
@@ -1466,6 +1470,47 @@ test('bulk rebuild resumes only the prepared targets and preserves all learning 
   assert.deepEqual(updated.propositions, initial.propositions);
   assert.deepEqual(updated.decks, initial.decks);
   assert.deepEqual(updated.reviews, initial.reviews);
+});
+
+test('colloquium graph source carries ready course material and records only verified imports', async t => {
+  const h = harness(t, graph());
+  const id = randomUUID();
+  h.projects = [{ id: 'matan', name: 'Математический анализ' }];
+  await h.call('create-deck', { name: 'Формулировки' });
+  const deckId = h.state().decks[0].id;
+  await h.call('create-card', { name: 'Числовая последовательность', question: 'Лицевая сторона',
+    answer: 'Последовательность — функция на натуральных числах.', deckId, requestId: randomUUID() });
+  const created = await h.call('colloquium-create', { id, name: 'Коллоквиум', projectId: 'matan', titles: 'Билет №1\nНеготовый билет', formulationDeckId: deckId });
+  h.completeModel = request => {
+    const input = JSON.parse(request.context.messages[0].content);
+    const result = input.tickets
+      ? { tickets: input.tickets.map(({ id }) => ({
+        id, outline: '### Критерий\n\nТеорема и аргумент.\n\n### Пример вычисления\n\nСлучай упражнения.\n\n### Контрпример\n\nГраница условия.',
+        sourceIds: [],
+      })) } : { result: 'complete', feedback: 'Самопроверка.', card: null };
+    return { stopReason: 'stop', content: [{ type: 'text', text: JSON.stringify(result) }] };
+  };
+  const ticketId = created.tickets[0].id;
+  await h.call('colloquium-prepare', { id, ticketId });
+  await h.call('colloquium-viewed', { id, ticketId });
+  await h.call('colloquium-check', { id, ticketId, response: 'Мой ответ.' });
+  const before = h.disk();
+  const source = await h.call('colloquium-graph-source', { id });
+  assert.equal(source.projectId, 'matan');
+  assert.match(source.filename, /^Коллоквиум.*\.md$/);
+  assert.match(source.markdown, /Последовательность.*функция/);
+  assert.match(source.markdown, /Теорема и аргумент/);
+  assert.match(source.markdown, /Граница условия/);
+  assert.doesNotMatch(source.markdown, /Случай упражнения|Лицевая сторона|Самопроверка|Неготовый билет/);
+  assert.equal(source.imported, false);
+  assert.deepEqual(await h.call('colloquium-graph-imported', { id, fingerprint: source.fingerprint }), { saved: false });
+  h.noteSources = [{ filePath: source.filename }];
+  assert.deepEqual(await h.call('colloquium-graph-imported', { id, fingerprint: source.fingerprint }), { saved: true });
+  assert.equal((await h.call('colloquium-graph-source', { id })).imported, true);
+  assert.deepEqual(h.disk().colloquiums[0].tickets, before.colloquiums[0].tickets);
+  assert.deepEqual(h.disk().decks, before.decks);
+  h.noteSources = [];
+  assert.equal((await h.call('colloquium-graph-source', { id })).imported, false);
 });
 
 test('unusable preparation results do not publish partial outlines or cards', async t => {

@@ -2,6 +2,7 @@ import { createReviewController } from './review.js';
 import { buildPracticeCards } from './practice-queue.js';
 import { explanationButton } from './quick-explanation.js';
 import { formatTicketAnswer, ticketHeading } from './ticket-answer.js';
+import { importColloquiumGraph } from './colloquium-graph.js';
 
 const outcomes = { complete: 'Ответил сам', partial: 'Частичный ответ', gap: 'Нужно повторить' };
 const ticketState = item => item.lastCheck ? outcomes[item.lastCheck.result] : item.viewed ? 'Просмотрен' : item.outline ? 'Ответ готов' : 'Ждёт разбора';
@@ -302,6 +303,26 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
     if (record.deckAvailable && gapCueIds.length) button(tools, 'Повторить ошибки',
       run('Открываю карточки на пробелы…', () => openPractice({ ...scope, cueIds: gapCueIds }, signal)), signal);
     header.append(tools);
+    if (available.length || record.formulation.ready || record.formulation.canStart || record.formulation.busy) {
+      const notice = el('p', 'fc-muted fc-colloquium-graph-status');
+      notice.setAttribute('role', 'status');
+      header.append(notice);
+      button(tools, 'В граф знаний', async () => {
+        notice.className = 'fc-muted fc-colloquium-graph-status';
+        notice.textContent = 'Извлекаю знания для графа проекта…';
+        try {
+          const result = await importColloquiumGraph(ctx, record.id);
+          if (signal.aborted) return;
+          notice.textContent = result.alreadyImported
+            ? `В графе «${result.project}» уже есть этот материал.`
+            : `Проект «${result.project}» · новых знаний ${result.nodes} · связей ${result.chains}`;
+        } catch (error) {
+          if (signal.aborted) return;
+          notice.className = 'fc-error fc-colloquium-graph-status';
+          notice.textContent = error instanceof Error ? error.message : String(error);
+        }
+      }, signal);
+    }
     root.append(actions, header);
     if (available.length) rebuildControls(header, tools, record, signal, async () => {
       const current = await ctx.call('colloquium-get', { id: record.id });
