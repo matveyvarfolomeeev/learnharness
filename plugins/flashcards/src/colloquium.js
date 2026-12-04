@@ -227,6 +227,46 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
     if (startOnCreate && progress.canStart && !progress.busy) void start();
     else if (!progress.busy) void refresh();
   }
+  function rebuildControls(header, actions, record, signal, onFinished) {
+    let progress = record.outlineRebuild, timer;
+    const startSlot = el('span'), stopSlot = el('span');
+    const status = el('p', 'fc-muted'); status.setAttribute('role', 'status');
+    const error = el('p', 'fc-error'); error.setAttribute('role', 'alert');
+    actions.append(startSlot, stopSlot);
+    header.append(status, error);
+    const clearPoll = () => { if (timer !== undefined) clearTimeout(timer); timer = undefined; };
+    signal.addEventListener('abort', clearPoll, { once: true });
+    const update = operation => async () => {
+      try {
+        const next = await ctx.call(operation, { id: record.id });
+        if (signal.aborted) return;
+        const finished = progress.busy && !next.busy && next.done > 0;
+        render(next);
+        if (finished) await onFinished();
+      } catch (cause) {
+        if (!signal.aborted) {
+          render(progress);
+          error.textContent = cause instanceof Error ? cause.message : String(cause);
+        }
+      }
+    };
+    const refresh = update('colloquium-rebuild-status');
+    const start = button(startSlot, 'Пересобрать готовые', update('colloquium-rebuild-start'), signal);
+    button(stopSlot, 'Остановить пересборку', update('colloquium-rebuild-stop'), signal);
+    function render(next) {
+      progress = next;
+      record.outlineRebuild = next;
+      start.update({ label: next.done < next.total ? 'Продолжить пересборку' : 'Пересобрать готовые' });
+      startSlot.hidden = next.busy;
+      stopSlot.hidden = !next.busy;
+      status.textContent = next.total ? `Пересобрано ${next.done} из ${next.total}` : '';
+      error.textContent = next.error ?? '';
+      clearPoll();
+      if (next.busy) timer = setTimeout(refresh, 1500);
+    }
+    render(progress);
+    if (!progress.busy) void refresh();
+  }
   function study(record, selectedId, mode = 'read', startFormulations = false) {
     const previousList = root.querySelector('.fc-colloquium-tickets');
     const listScrollTop = previousList?.dataset.preparationId === record.id ? previousList.scrollTop : 0;
@@ -263,6 +303,12 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
       run('Открываю карточки на пробелы…', () => openPractice({ ...scope, cueIds: gapCueIds }, signal)), signal);
     header.append(tools);
     root.append(actions, header);
+    if (available.length) rebuildControls(header, tools, record, signal, async () => {
+      const current = await ctx.call('colloquium-get', { id: record.id });
+      if (signal.aborted) return;
+      if (mode === 'read' && !root.querySelector('.fc-explainer:not([hidden])')) study(current, item.id, mode);
+      else Object.assign(record, current);
+    });
     formulationControls(header, record, signal, startFormulations);
     const more = el('details', 'fc-colloquium-more');
     more.append(el('summary', '', 'Добавить билеты'));

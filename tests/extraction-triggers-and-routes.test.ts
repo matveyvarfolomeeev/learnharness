@@ -132,6 +132,8 @@ it("real admitted run uses configured chunk size, observes single-flight, and ch
 	faux.setResponses([async () => { await gate; return findings(); }, review, findings, review]);
 	piModels().setProvider(createProvider({ id: provider, models: [model], auth: { apiKey: { name: "fixture", resolve: async () => ({ auth: {} }) } }, api: { stream: faux.streamSimple, streamSimple: faux.streamSimple } }));
 	stores.settingsStore.writeSettings({ version: 1, graph: { extractionChunkTokens: 500 }, models: { cheap: { model: { provider, id: model.id } } } });
+	const projects = stores.projectStore.read();
+	stores.projectStore.write({ ...projects, autoDetect: false });
 	// At 500 tokens each message goes in its own job; at factory 4096 both
 	// would fit one job. The app must use precisely the saved setting.
 	const id = chat([assistant("a1", "First idea. ".repeat(240)), assistant("a2", "Second idea. ".repeat(240))]);
@@ -163,6 +165,7 @@ it("real admitted run uses configured chunk size, observes single-flight, and ch
 		release();
 		await done;
 		extraction.startExtraction = originalStart;
+		stores.projectStore.write(projects);
 		piModels().deleteProvider(provider);
 	}
 });

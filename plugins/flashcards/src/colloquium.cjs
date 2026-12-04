@@ -5,6 +5,7 @@ const { readCourseLists, numberedFormulation } = require('./course-lists.cjs');
 const ticketAnswerPrompt = [
   'Напиши связный ответ, который можно пересказать на устном коллоквиуме. Прочитай весь билет и ответь на каждый запрошенный вопрос по порядку. Объединяй связанные части под одним коротким содержательным заголовком ###. В одном разделе раскрывай одну тему. Начинай с нужных условий и утверждения, затем объясняй вывод или доказательство полными предложениями. Пример разбирай отдельно, если его просит билет.',
   'Пиши короткими абзацами. Избегай вложенных списков, нумерации заголовков и повторения формулировки билета. Используй столько места, сколько нужно для всех частей; не пропускай переходы ради общего лимита слов.',
+  'Если дан previousOutline, перестрой его по этому формату. Сохрани верные формулировки, ход доказательства и обозначения из конспекта.',
   'В тексте оставляй короткие выражения в $...$. Основные формулы и длинные цепочки выноси в отдельные блоки $$ с пустыми строками вокруг, вне списков. Для дробей пиши LaTeX \\frac{числитель}{знаменатель}. Длинную цепочку разбивай на строки в \\begin{aligned}...\\end{aligned}, выравнивая по знаку равенства. Сохраняй обозначения и условия из конспекта.',
   'outline — готовый Markdown. sourceIds — только идентификаторы фрагментов, которые подтверждают ответ. Если опоры в источнике нет, оставь список пустым. Для всех билетов в исходном порядке верни JSON {"tickets":[{"id":"id из ввода","outline":"...","sourceIds":["m1"]}]}. В JSON экранируй обратные слэши LaTeX.',
 ].join('\n');
@@ -82,6 +83,8 @@ function registerColloquium({ ctx, register, store, change, resolveModel, liveId
   const findDeck = (state, id) => state.decks.find(item => item.id === id);
   const formulationRuns = new Map();
   const formulationErrors = new Map();
+  const outlineRebuilds = new Map();
+  const outlineRebuildErrors = new Map();
   const makeFormulations = titles => titles.map(title => ({ id: randomUUID(), title }));
   function gapCues(state, item) {
     if (item.gapCueIds) return item.gapCueIds;
@@ -122,7 +125,16 @@ function registerColloquium({ ctx, register, store, change, resolveModel, liveId
     ...summary(record), files: record.files, tickets: record.tickets.map(item => ({ ...item, gapCueIds: gapCues(store.get(), item) })),
     deckAvailable: !!findDeck(store.get(), record.deckId),
     formulation: formulationProgress(record),
+    outlineRebuild: outlineRebuildProgress(record),
   });
+  function outlineRebuildProgress(record) {
+    return {
+      total: record.outlineRebuild?.ticketIds.length ?? 0,
+      done: record.outlineRebuild?.doneIds.length ?? 0,
+      busy: outlineRebuilds.has(record.id),
+      error: outlineRebuildErrors.get(record.id) ?? null,
+    };
+  }
   function projectGraph(id) {
     return id && projects().some(project => project.id === id) ? ctx.learning.graph(id) : null;
   }
@@ -371,18 +383,14 @@ function registerColloquium({ ctx, register, store, change, resolveModel, liveId
     });
     return detail(exam(store.get(), id));
   });
-  register('colloquium-prepare', ({ id, ticketId, rebuild }) => once(`prepare:${id}`, async () => {
-    const record = exam(store.get(), id);
-    const replaceOutline = Boolean(ticketId) && rebuild === true;
-    const targets = ticketId ? [ticket(record, ticketId)].filter(item => replaceOutline || !item.outline)
-      : record.tickets.filter(item => !item.outline).slice(0, 5);
-    if (!targets.length) return detail(record);
+  async function prepareOutlines(record, targets, replaceOutline, signal) {
     const source = materials(record, targets.map(item => item.title)), bySource = new Map(source.map(entry => [entry.id, entry]));
     const output = await ask(
       ticketAnswerPrompt,
-      { tickets: targets.map(({ id, title }) => ({ id, title })), material: source });
+      { tickets: targets.map(({ id, title, outline }) => ({ id, title, ...(replaceOutline ? { previousOutline: outline } : {}) })),
+        material: source }, { signal });
     if (!Array.isArray(output?.tickets) || output.tickets.length !== targets.length) fail('Модель подготовила неполный пакет. Повтори попытку.');
-    const prepared = targets.map((item, index) => {
+    return targets.map((item, index) => {
       const result = output.tickets[index];
       if (result?.id !== item.id || !Array.isArray(result.sourceIds)) fail('Модель вернула некорректный билет. Повтори попытку.');
       const references = [...new Set(result.sourceIds)].filter(id => bySource.has(id)).slice(0, 6).map(id => {
@@ -394,17 +402,68 @@ function registerColloquium({ ctx, register, store, change, resolveModel, liveId
       }
       return { id: item.id, outline: limit(result.outline, 'Некорректный ответ на билет.', 12000), references };
     });
-    change(state => {
-      const current = exam(state, id);
-      for (const result of prepared) {
-        const item = ticket(current, result.id);
-        if (item.outline && !replaceOutline) continue;
-        item.outline = result.outline;
-        item.references = result.references;
-      }
-    });
+  }
+  function applyOutlines(record, prepared, replaceOutline) {
+    for (const result of prepared) {
+      const item = ticket(record, result.id);
+      if (item.outline && !replaceOutline) continue;
+      item.outline = result.outline;
+      item.references = result.references;
+    }
+  }
+  register('colloquium-prepare', ({ id, ticketId, rebuild }) => once(`prepare:${id}`, async () => {
+    const record = exam(store.get(), id);
+    const replaceOutline = Boolean(ticketId) && rebuild === true;
+    const targets = ticketId ? [ticket(record, ticketId)].filter(item => replaceOutline || !item.outline)
+      : record.tickets.filter(item => !item.outline).slice(0, 5);
+    if (!targets.length) return detail(record);
+    const prepared = await prepareOutlines(record, targets, replaceOutline);
+    change(state => applyOutlines(exam(state, id), prepared, replaceOutline));
     return detail(exam(store.get(), id));
   }));
+  async function rebuildReadyOutlines(id, batchSize, signal) {
+    const record = exam(store.get(), id);
+    const done = new Set(record.outlineRebuild.doneIds);
+    const pending = record.outlineRebuild.ticketIds.filter(ticketId => !done.has(ticketId));
+    for (let offset = 0; offset < pending.length; offset += batchSize) {
+      signal.throwIfAborted();
+      const current = exam(store.get(), id);
+      const targets = pending.slice(offset, offset + batchSize).map(ticketId => ticket(current, ticketId));
+      const prepared = await prepareOutlines(current, targets, true, signal);
+      change(state => {
+        const updating = exam(state, id);
+        applyOutlines(updating, prepared, true);
+        updating.outlineRebuild.doneIds.push(...prepared.map(result => result.id));
+      });
+    }
+  }
+  register('colloquium-rebuild-status', ({ id }) => outlineRebuildProgress(exam(store.get(), id)));
+  register('colloquium-rebuild-start', ({ id }) => {
+    const record = exam(store.get(), id);
+    if (outlineRebuilds.has(id)) return outlineRebuildProgress(record);
+    const lock = `prepare:${id}`;
+    if (running.has(lock)) fail('Подожди, пока закончится подготовка текущего билета.');
+    const previous = record.outlineRebuild;
+    if (!previous || previous.doneIds.length === previous.ticketIds.length) {
+      const ticketIds = record.tickets.filter(item => item.outline).map(item => item.id);
+      if (!ticketIds.length) fail('Готовых ответов для пересборки пока нет.');
+      change(state => { exam(state, id).outlineRebuild = { ticketIds, doneIds: [] }; });
+    }
+    const batchSize = outlineRebuildErrors.has(id) ? 1 : 4;
+    outlineRebuildErrors.delete(id);
+    const cancellation = new AbortController();
+    const signal = AbortSignal.any([ctx.signal, cancellation.signal]);
+    outlineRebuilds.set(id, cancellation);
+    void once(lock, () => rebuildReadyOutlines(id, batchSize, signal)).catch(error => {
+      if (!signal.aborted) outlineRebuildErrors.set(id, error instanceof Error ? error.message : String(error));
+    }).finally(() => { outlineRebuilds.delete(id); });
+    return outlineRebuildProgress(exam(store.get(), id));
+  });
+  register('colloquium-rebuild-stop', ({ id }) => {
+    const record = exam(store.get(), id);
+    outlineRebuilds.get(id)?.abort();
+    return outlineRebuildProgress(record);
+  });
   register('colloquium-viewed', ({ id, ticketId }) => {
     change(state => {
       const item = ticket(exam(state, id), ticketId);

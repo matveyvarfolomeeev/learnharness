@@ -1412,6 +1412,62 @@ test('rebuilding one existing outline uses the flat answer prompt and preserves 
   assert.equal(rebuilt.tickets[1].outline, undefined);
 });
 
+test('bulk rebuild resumes only the prepared targets and preserves all learning evidence', async t => {
+  const h = harness(t, graph());
+  const id = randomUUID();
+  const titles = Array.from({ length: 7 }, (_, index) => 'Билет ' + (index + 1)).join('\n');
+  const created = await h.call('colloquium-create', { id, name: 'Матан', titles });
+  const targets = created.tickets.slice(0, 6);
+  let rebuildCalls = 0, interrupt = true;
+  h.completeModel = request => {
+    const input = JSON.parse(request.context.messages[0].content);
+    if (input.tickets?.[0]?.previousOutline && ++rebuildCalls === 2 && interrupt) {
+      return { stopReason: 'error', errorMessage: 'Synthetic interruption' };
+    }
+    const result = input.tickets
+      ? { tickets: input.tickets.map(({ id, previousOutline }) => ({
+        id, outline: previousOutline ? '### Условия\n\nПересобранный ответ' : 'Исходный ответ', sourceIds: [],
+      })) }
+      : { result: 'partial', feedback: 'Пропущено условие.', card: { question: 'Условие?', answer: 'Положительность.' } };
+    return { stopReason: 'stop', content: [{ type: 'text', text: JSON.stringify(result) }] };
+  };
+  await h.call('colloquium-prepare', { id });
+  await h.call('colloquium-prepare', { id, ticketId: targets[5].id });
+  await h.call('colloquium-viewed', { id, ticketId: targets[0].id });
+  await h.call('colloquium-check', { id, ticketId: targets[0].id, response: 'Часть ответа.' });
+  const initial = h.disk();
+  const waitForRebuild = async () => {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const progress = await h.call('colloquium-rebuild-status', { id });
+      if (!progress.busy) return progress;
+      await flush();
+    }
+    assert.fail('Outline rebuild did not settle');
+  };
+  const started = await h.call('colloquium-rebuild-start', { id });
+  assert.equal(started.total, 6);
+  assert.equal(started.busy, true);
+  const partial = await waitForRebuild();
+  assert.equal(partial.done, 4);
+  assert.match(partial.error, /Synthetic interruption/);
+  const saved = h.disk().colloquiums[0].tickets.slice(0, 4).map(ticket => ticket.outline);
+  interrupt = false;
+  h.activate();
+  await h.call('colloquium-rebuild-start', { id });
+  const complete = await waitForRebuild();
+  assert.deepEqual(complete, { total: 6, done: 6, busy: false, error: null });
+  assert.equal(rebuildCalls, 3, 'resume sends only the two remaining targets');
+  const updated = h.disk();
+  assert.deepEqual(updated.colloquiums[0].tickets.slice(0, 4).map(ticket => ticket.outline), saved);
+  assert.ok(updated.colloquiums[0].tickets.slice(0, 6).every(ticket => ticket.outline.includes('Пересобранный ответ')));
+  assert.equal(updated.colloquiums[0].tickets[6].outline, undefined);
+  const evidence = tickets => tickets.map(({ outline, references, ...rest }) => rest);
+  assert.deepEqual(evidence(updated.colloquiums[0].tickets), evidence(initial.colloquiums[0].tickets));
+  assert.deepEqual(updated.propositions, initial.propositions);
+  assert.deepEqual(updated.decks, initial.decks);
+  assert.deepEqual(updated.reviews, initial.reviews);
+});
+
 test('unusable preparation results do not publish partial outlines or cards', async t => {
   const h = harness(t, graph());
   const id = randomUUID();
