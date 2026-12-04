@@ -277,6 +277,8 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
     const payload = { id: record.id, ticketId: item?.id };
     const scope = { deckIds: [record.deckId] };
     const available = record.tickets.filter(candidate => candidate.outline);
+    const viewedTickets = available.filter(candidate => candidate.viewed);
+    const blindOptions = { disabled: viewedTickets.length === 0 };
     const pending = record.tickets.length - available.length;
     const actions = el('div', 'fc-actions fc-colloquium-back');
     button(actions, 'Мои подготовки', loadList, signal, { variant: 'ghost' });
@@ -287,8 +289,8 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
     ].filter(Boolean).join(' · ')));
     const tools = el('div', 'fc-actions');
     const next = () => {
-      const others = available.filter(candidate => candidate.id !== item.id);
-      const pool = others.length ? others : available;
+      const others = viewedTickets.filter(candidate => candidate.id !== item.id);
+      const pool = others.length ? others : viewedTickets;
       const weak = pool.filter(candidate => candidate.lastCheck?.result !== 'complete');
       const candidates = weak.length ? weak : pool;
       if (candidates.length) study(record, candidates[Math.floor(Math.random() * candidates.length)].id, 'recall');
@@ -298,11 +300,14 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
       const updated = await ctx.call('colloquium-prepare', { id: record.id });
       if (!signal.aborted) study(updated, firstPending.id);
     }), signal, { variant: 'default' });
-    if (available.length) button(tools, 'Билет вслепую', next, signal);
+    if (available.length) button(tools, 'Билет вслепую', next, signal, blindOptions);
     const gapCueIds = [...new Set(record.tickets.flatMap(candidate => candidate.gapCueIds ?? []))];
     if (record.deckAvailable && gapCueIds.length) button(tools, 'Повторить ошибки',
       run('Открываю карточки на пробелы…', () => openPractice({ ...scope, cueIds: gapCueIds }, signal)), signal);
     header.append(tools);
+    if (available.length && !viewedTickets.length) {
+      header.append(el('p', 'fc-muted', 'Отметь билет «Прочитал», чтобы начать случайную проверку.'));
+    }
     if (available.length || record.formulation.ready || record.formulation.canStart || record.formulation.busy) {
       const notice = el('p', 'fc-muted fc-colloquium-graph-status');
       notice.setAttribute('role', 'status');
@@ -410,7 +415,7 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
           button(ticketActions, 'Карточка на пробел', update('colloquium-gap-card', 'Добавляю карточку…', { at: item.lastCheck.at }), signal, { variant: 'default' });
         }
         if (item.lastCheck.cardAdded) body.append(el('p', 'fc-muted', 'Карточка на пропущенный шаг в «Повторить ошибки».'));
-        button(ticketActions, 'Следующий билет', next, signal);
+        button(ticketActions, 'Следующий билет', next, signal, blindOptions);
       } else {
         answerGuide();
         if (!item.viewed) button(ticketActions, 'Прочитал', update('colloquium-viewed', 'Сохраняю прогресс…'), signal);
