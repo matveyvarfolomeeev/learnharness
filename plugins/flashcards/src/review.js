@@ -40,6 +40,15 @@ function lifetime(...parents) {
   return controller;
 }
 
+function shuffleCards(cards) {
+  const queue = [...cards];
+  for (let index = queue.length - 1; index > 0; index--) {
+    const other = Math.floor(Math.random() * (index + 1));
+    [queue[index], queue[other]] = [queue[other], queue[index]];
+  }
+  return queue;
+}
+
 export function createReviewController({ ctx, signal, button, markdown, onRated }) {
   const owner = lifetime(signal, ctx.signal);
   let active = null;
@@ -264,5 +273,5 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
       if (closed) handle.dispose();
     } catch (cause) { close(); throw cause; }
   }
-  return { open: scope => present(scope), openPractice: cards => present(undefined, cards), dispose };
+  return { open: scope => present(scope), openPractice: cards => present(undefined, shuffleCards(cards)), dispose };
 }

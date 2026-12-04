@@ -3,9 +3,17 @@ import { buildPracticeCards } from './practice-queue.js';
 import { explanationButton } from './quick-explanation.js';
 import { formatTicketAnswer, ticketHeading } from './ticket-answer.js';
 import { importColloquiumGraph } from './colloquium-graph.js';
+import { manualTicketStatuses, isTicketViewed, isTicketKnown } from './ticket-status.cjs';
 
 const outcomes = { complete: 'Ответил сам', partial: 'Частичный ответ', gap: 'Нужно повторить' };
-const ticketState = item => item.lastCheck ? outcomes[item.lastCheck.result] : item.viewed ? 'Просмотрен' : item.outline ? 'Ответ готов' : 'Ждёт разбора';
+const statusOptions = [['auto', 'Автоматически'], ...Object.entries(manualTicketStatuses)];
+
+function ticketState(item) {
+  if (item.manualStatus) return manualTicketStatuses[item.manualStatus];
+  if (item.lastCheck) return outcomes[item.lastCheck.result];
+  if (isTicketViewed(item)) return 'Просмотрен';
+  return item.outline ? 'Ответ готов' : 'Ждёт разбора';
+}
 
 export function mountColloquium(ctx, container, hostSignal, { el, field, button, markdown, lifetime }) {
   const view = lifetime(hostSignal, ctx.signal);
@@ -270,14 +278,18 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
   }
   function study(record, selectedId, mode = 'read', startFormulations = false) {
     const previousList = root.querySelector('.fc-colloquium-tickets');
-    const listScrollTop = previousList?.dataset.preparationId === record.id ? previousList.scrollTop : 0;
+    const samePreparation = previousList?.dataset.preparationId === record.id;
+    const listScrollTop = samePreparation ? previousList.scrollTop : 0;
+    const previousBody = root.querySelector('.fc-ticket-body');
+    const fullAnswerOpen = samePreparation && previousBody?.dataset.ticketId === selectedId &&
+      !!previousBody?.querySelector('.fc-ticket-full[open]');
     const { signal, run } = begin();
     const item = record.tickets.find(candidate => candidate.id === selectedId) ??
-      record.tickets.find(candidate => !candidate.viewed) ?? record.tickets[0];
+      record.tickets.find(candidate => !isTicketViewed(candidate)) ?? record.tickets[0];
     const payload = { id: record.id, ticketId: item?.id };
     const scope = { deckIds: [record.deckId] };
     const available = record.tickets.filter(candidate => candidate.outline);
-    const viewedTickets = available.filter(candidate => candidate.viewed);
+    const viewedTickets = available.filter(isTicketViewed);
     const blindOptions = { disabled: viewedTickets.length === 0 };
     const pending = record.tickets.length - available.length;
     const actions = el('div', 'fc-actions fc-colloquium-back');
@@ -291,7 +303,7 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
     const next = () => {
       const others = viewedTickets.filter(candidate => candidate.id !== item.id);
       const pool = others.length ? others : viewedTickets;
-      const weak = pool.filter(candidate => candidate.lastCheck?.result !== 'complete');
+      const weak = pool.filter(candidate => !isTicketKnown(candidate));
       const candidates = weak.length ? weak : pool;
       if (candidates.length) study(record, candidates[Math.floor(Math.random() * candidates.length)].id, 'recall');
     };
@@ -355,9 +367,26 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
       nav.append(row);
     }
     const body = el('article', 'fc-study-panel fc-ticket-body');
+    body.dataset.ticketId = item.id;
     const display = ticketHeading(item.title);
     const heading = el('h3', 'fc-ticket-title', display.title); heading.tabIndex = -1;
     body.append(heading);
+    if (mode !== 'recall') {
+      const statusField = el('div', 'fc-ticket-status');
+      const savedStatus = item.manualStatus ?? 'auto';
+      const input = select(statusField, 'Статус билета', statusOptions, savedStatus);
+      input.addEventListener('change', () => {
+        const status = input.value;
+        input.value = savedStatus;
+        void run('Сохраняю статус…', async () => {
+          const updated = await ctx.call('colloquium-ticket-status', { ...payload, status });
+          if (signal.aborted) return;
+          study(updated, item.id, mode);
+          root.querySelector('.fc-ticket-status select')?.focus({ preventScroll: true });
+        })();
+      }, { signal });
+      body.append(statusField);
+    }
     if (display.question) {
       const question = el('details', 'fc-ticket-question');
       question.open = mode === 'recall' || !item.outline;
@@ -378,8 +407,20 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
     function answerGuide() {
       if (!item.references?.some(reference => reference.courseFile)) body.append(el('p', 'fc-muted', 'Сверить с курсом'));
       const outline = el('div', 'fc-ticket-outline');
-      markdown(outline, formatTicketAnswer(item.outline), signal);
+      markdown(outline, formatTicketAnswer(item.shortOutline || item.outline), signal);
       body.append(outline);
+      if (item.shortOutline) {
+        const full = el('details', 'fc-ticket-full');
+        full.append(el('summary', '', 'Полный разбор'));
+        full.addEventListener('toggle', () => {
+          if (!full.open || full.querySelector('.fc-ticket-outline')) return;
+          const completeAnswer = el('div', 'fc-ticket-outline');
+          full.append(completeAnswer);
+          markdown(completeAnswer, formatTicketAnswer(item.outline), signal);
+        }, { signal });
+        full.open = fullAnswerOpen;
+        body.append(full);
+      }
       if (item.references?.length) {
         const details = el('details', 'fc-ticket-sources');
         details.append(el('summary', '', 'Фрагменты материалов'));
@@ -418,7 +459,7 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
         button(ticketActions, 'Следующий билет', next, signal, blindOptions);
       } else {
         answerGuide();
-        if (!item.viewed) button(ticketActions, 'Прочитал', update('colloquium-viewed', 'Сохраняю прогресс…'), signal);
+        if (!isTicketViewed(item)) button(ticketActions, 'Прочитал', update('colloquium-viewed', 'Сохраняю прогресс…'), signal);
         if (item.lastCheck) button(ticketActions, 'Последняя проверка', () => study(record, item.id, 'result'), signal);
         button(ticketActions, 'Пересобрать ответ', update('colloquium-prepare', 'Пересобираю ответ…', { rebuild: true }), signal, { variant: 'ghost' });
       }

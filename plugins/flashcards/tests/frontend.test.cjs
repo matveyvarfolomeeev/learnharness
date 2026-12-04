@@ -534,8 +534,9 @@ test('deck practice is a once-through read-only snapshot with reveal gating and 
   } finally { h.dispose(); }
 });
 
-test('Practice selected uses exactly selected cues; Practice all deduplicates shared cues and ignores archived/deleted ones', async () => {
+test('Practice selected uses exactly selected cues; Practice all deduplicates and shuffles active cues', async t => {
   const h = await setup();
+  t.mock.method(Math, 'random', () => 0);
   try {
     sharedCards(h);
     h.state.propositions[0].cues.push({ id: 'deleted', question: 'Deleted cue', answer: 'Deleted answer', deleted: true });
@@ -548,8 +549,10 @@ test('Practice selected uses exactly selected cues; Practice all deduplicates sh
     closeSurface(h);
     assert.equal([...h.app.querySelectorAll('button')].some(button => button.textContent === 'Practice all'), false);
     click(h, 'Clear'); click(h, 'Practice all'); await flush();
-    assert.equal(surfaceRoot(h).querySelector('.fc-review-card').textContent, 'Question **one**?');
+    assert.equal(surfaceRoot(h).querySelector('.fc-review-card').textContent, 'Second cue');
     assert.ok(surfaceRoot(h).textContent.includes('1 card remaining'), 'shared cues appear only once');
+    click(h, 'Reveal answer', surfaceRoot(h)); click(h, 'Next', surfaceRoot(h));
+    assert.equal(surfaceRoot(h).querySelector('.fc-review-card').textContent, 'Question **one**?');
     assert.equal(h.calls.length, calls);
     closeSurface(h);
     select(h, 'deck:d2'); click(h, 'Practice selected'); await flush();

@@ -2,13 +2,15 @@
 const { createHash, randomUUID } = require('node:crypto');
 const { readCourseLists, numberedFormulation } = require('./course-lists.cjs');
 const { registerGraphImport } = require('./colloquium-graph.cjs');
+const { manualTicketStatuses, isTicketViewed } = require('./ticket-status.cjs');
 
 const ticketAnswerPrompt = [
   'Напиши связный ответ, который можно пересказать на устном коллоквиуме. Прочитай весь билет и ответь на каждый запрошенный вопрос по порядку. Объединяй связанные части под одним коротким содержательным заголовком ###. В одном разделе раскрывай одну тему. Начинай с нужных условий и утверждения, затем объясняй вывод или доказательство полными предложениями. Пример разбирай отдельно, если его просит билет.',
   'Пиши короткими абзацами. Избегай вложенных списков, нумерации заголовков и повторения формулировки билета. Используй столько места, сколько нужно для всех частей; не пропускай переходы ради общего лимита слов.',
   'Если дан previousOutline, перестрой его по этому формату. Сохрани верные формулировки, ход доказательства и обозначения из конспекта.',
   'В тексте оставляй короткие выражения в $...$. Основные формулы и длинные цепочки выноси в отдельные блоки $$ с пустыми строками вокруг, вне списков. Для дробей пиши LaTeX \\frac{числитель}{знаменатель}. Длинную цепочку разбивай на строки в \\begin{aligned}...\\end{aligned}, выравнивая по знаку равенства. Сохраняй обозначения и условия из конспекта.',
-  'outline — готовый Markdown. sourceIds — только идентификаторы фрагментов, которые подтверждают ответ. Если опоры в источнике нет, оставь список пустым. Для всех билетов в исходном порядке верни JSON {"tickets":[{"id":"id из ввода","outline":"...","sourceIds":["m1"]}]}. В JSON экранируй обратные слэши LaTeX.',
+  'outline — полный ответ в Markdown. В shortOutline дай самостоятельный краткий ответ для устного прогона, обычно до 200 слов. Сохрани условия теорем, ключевые переходы доказательств и выводы примеров. Мелкие вычисления и промежуточные обоснования оставь в outline. Если полный ответ уже короткий, верни shortOutline пустой строкой.',
+  'sourceIds — только идентификаторы фрагментов, которые подтверждают ответ. Если опоры в источнике нет, оставь список пустым. Для всех билетов в исходном порядке верни JSON {"tickets":[{"id":"id из ввода","outline":"...","shortOutline":"...","sourceIds":["m1"]}]}. В JSON экранируй обратные слэши LaTeX.',
 ].join('\n');
 
 const maxDocuments = 2 * 1024 * 1024;
@@ -119,7 +121,7 @@ function registerColloquium({ ctx, register, store, change, resolveModel, liveId
   const summary = record => ({
     id: record.id, name: record.name, projectId: record.projectId, date: record.date, deckId: record.deckId,
     total: record.tickets.length,
-    viewed: record.tickets.filter(item => item.viewed).length,
+    viewed: record.tickets.filter(isTicketViewed).length,
     recalled: record.tickets.filter(item => item.lastCheck?.result === 'complete').length,
   });
   const detail = record => ({
@@ -402,7 +404,10 @@ function registerColloquium({ ctx, register, store, change, resolveModel, liveId
       if (replaceOutline && item.references?.some(reference => reference.courseFile) && !references.some(reference => reference.courseFile)) {
         fail('Новый ответ без опоры на конспект. Попробуй пересобрать ещё раз.');
       }
-      return { id: item.id, outline: limit(result.outline, 'Некорректный ответ на билет.', 12000), references };
+      const outline = limit(result.outline, 'Некорректный ответ на билет.', 12000);
+      const shortOutline = typeof result.shortOutline === 'string' ? result.shortOutline.trim() : '';
+      const hasShortAnswer = shortOutline.length < outline.length && shortOutline.length <= 3600;
+      return { id: item.id, outline, references, shortOutline: hasShortAnswer ? shortOutline : '' };
     });
   }
   function applyOutlines(record, prepared, replaceOutline) {
@@ -411,6 +416,8 @@ function registerColloquium({ ctx, register, store, change, resolveModel, liveId
       if (item.outline && !replaceOutline) continue;
       item.outline = result.outline;
       item.references = result.references;
+      if (result.shortOutline) item.shortOutline = result.shortOutline;
+      else delete item.shortOutline;
     }
   }
   register('colloquium-prepare', ({ id, ticketId, rebuild }) => once(`prepare:${id}`, async () => {
@@ -471,6 +478,18 @@ function registerColloquium({ ctx, register, store, change, resolveModel, liveId
       const item = ticket(exam(state, id), ticketId);
       if (!item.outline) fail('Сначала подготовь краткий ответ.');
       item.viewed = true;
+      if (item.manualStatus === 'unread') delete item.manualStatus;
+    });
+    return detail(exam(store.get(), id));
+  });
+  register('colloquium-ticket-status', ({ id, ticketId, status }) => {
+    if (status !== 'auto' && (typeof status !== 'string' || !Object.hasOwn(manualTicketStatuses, status))) {
+      fail('Выбери статус из списка.');
+    }
+    change(state => {
+      const item = ticket(exam(state, id), ticketId);
+      if (status === 'auto') delete item.manualStatus;
+      else item.manualStatus = status;
     });
     return detail(exam(store.get(), id));
   });

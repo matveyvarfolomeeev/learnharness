@@ -116,6 +116,7 @@
 .fc-root .fc-ticket-title {
   font: 650 18px/1.35 var(--font-prose); margin: 0 0 12px; overflow-wrap: anywhere;
 }
+.fc-root .fc-ticket-status { max-width: 13rem; }
 .fc-root .fc-ticket-question { font-family: var(--font-prose); margin: 0 0 14px; }
 .fc-root .fc-ticket-question summary { color: var(--muted-foreground); cursor: pointer; }
 .fc-root .fc-ticket-question .fc-markdown { margin-top: 6px; }
@@ -137,8 +138,9 @@
 .fc-root .fc-ticket-body .fc-markdown .lh-nobreak .katex {
   max-width: none; overflow: visible; padding: 0; margin: 0;
 }
-.fc-root .fc-ticket-sources, .fc-root .fc-colloquium-more, .fc-root .fc-ticket-actions { margin-top: 12px; }
-.fc-root .fc-ticket-sources summary, .fc-root .fc-colloquium-more summary { cursor: pointer; }
+.fc-root .fc-ticket-full, .fc-root .fc-ticket-sources, .fc-root .fc-colloquium-more, .fc-root .fc-ticket-actions { margin-top: 12px; }
+.fc-root .fc-ticket-full summary, .fc-root .fc-ticket-sources summary, .fc-root .fc-colloquium-more summary { cursor: pointer; }
+.fc-root .fc-ticket-full .fc-ticket-outline { margin-top: 12px; }
 .fc-root .fc-ticket-sources .fc-label { margin-top: 10px; }
 .fc-root .fc-colloquium-outcome { font-weight: 600; }
 .fc-root .fc-colloquium-formulations {

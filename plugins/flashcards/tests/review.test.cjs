@@ -602,10 +602,13 @@ const practiceCards = () => Object.freeze([
   Object.freeze({ propositionId: 'p1', cueId: 'c2', propositionName: 'Practice fact one', question: 'PRACTICE Q2', answer: 'PRACTICE A2' }),
   Object.freeze({ propositionId: 'p2', cueId: 'c3', propositionName: 'Practice fact two', question: 'PRACTICE Q3', answer: 'PRACTICE A3' }),
 ]);
+const keepDeckOrder = t => t.mock.method(Math, 'random', () => 0.99);
 
-test('practice visits snapshot cues once in order, reveals before Next, counts other cues, and never calls RPCs or timers', async () => {
+test('practice shuffles snapshot cues once, reveals before Next, counts other cues, and never calls RPCs or timers', async t => {
   const h = await setup();
   const cards = practiceCards(), snapshot = JSON.stringify(cards), originalSet = global.setTimeout;
+  t.mock.method(Math, 'random', () => 0);
+  const shuffled = [cards[1], cards[2], cards[0]];
   let timers = 0;
   global.setTimeout = (...args) => { timers++; return originalSet(...args); };
   try {
@@ -628,8 +631,8 @@ test('practice visits snapshot cues once in order, reveals before Next, counts o
     assert.equal(h.root.classList.contains('fc-practice-surface'), true);
     assert.equal(h.card.nextElementSibling, h.bottom);
     assert.equal(h.bottom.nextElementSibling, h.footer);
-    for (let index = 0; index < cards.length; index++) {
-      const cue = cards[index], questionHandle = h.handles.findLast(item => item.kind === 'markdown');
+    for (let index = 0; index < shuffled.length; index++) {
+      const cue = shuffled[index], questionHandle = h.handles.findLast(item => item.kind === 'markdown');
       assert.equal(h.title, title);
       hiddenTitle(title);
       assert.equal(h.card.textContent, cue.question);
@@ -657,7 +660,7 @@ test('practice visits snapshot cues once in order, reveals before Next, counts o
       assert.equal(questionHandle.disposed, true);
       assert.equal(questionHandle.signal.aborted, true);
     }
-    assert.deepEqual(h.markdowns, cards.flatMap(cue => [cue.question, cue.answer]));
+    assert.deepEqual(h.markdowns, shuffled.flatMap(cue => [cue.question, cue.answer]));
     assert.equal(h.title, title);
     hiddenTitle(title);
     assert.equal(h.card.hidden, true);
@@ -695,8 +698,9 @@ test('empty practice completes locally with a marked visible stage and no headin
   } finally { h.dispose(); }
 });
 
-test('practice Space reveals or advances, never rates; numeric and outside shortcuts are ignored', async () => {
+test('practice Space reveals or advances, never rates; numeric and outside shortcuts are ignored', async t => {
   const h = await setup();
+  keepDeckOrder(t);
   try {
     h.controller.openPractice(practiceCards());
     h.stage.focus();
@@ -720,8 +724,9 @@ test('practice Space reveals or advances, never rates; numeric and outside short
   } finally { h.dispose(); }
 });
 
-test('practice replay preserves logical progress, hides the current answer again, and ignores stale controls', async () => {
+test('practice replay preserves logical progress, hides the current answer again, and ignores stale controls', async t => {
   const h = await setup();
+  keepDeckOrder(t);
   try {
     h.controller.openPractice(practiceCards()); h.click('Reveal answer');
     const firstNext = h.footer.querySelector('button'), surface = h.surface, firstMount = surface.mounts[0];
@@ -761,8 +766,9 @@ test('practice replay preserves logical progress, hides the current answer again
   } finally { h.dispose(); }
 });
 
-test('overlapping practice presentations cannot reveal consumed cues or advance an already consumed index', async () => {
+test('overlapping practice presentations cannot reveal consumed cues or advance an already consumed index', async t => {
   const h = await setup();
+  keepDeckOrder(t);
   try {
     h.controller.openPractice(practiceCards());
     const surface = h.surface, extra = h.document.createElement('div'); h.document.body.append(extra);
@@ -785,8 +791,9 @@ test('overlapping practice presentations cannot reveal consumed cues or advance 
   } finally { h.dispose(); }
 });
 
-test('completed practice stays complete on replay; an explicit new practice session resets the snapshot queue', async () => {
+test('completed practice stays complete on replay; an explicit new practice session shuffles the queue again', async t => {
   const h = await setup();
+  const random = keepDeckOrder(t);
   try {
     const cards = practiceCards(); h.controller.openPractice(cards);
     for (const cue of cards) {
@@ -801,9 +808,10 @@ test('completed practice stays complete on replay; an explicit new practice sess
     assert.equal(h.bottom.children.length, 0);
     assert.equal(h.card.hidden, true);
     assert.equal(h.card.textContent, '');
+    random.mock.mockImplementation(() => 0);
     h.controller.openPractice(cards);
     assert.equal(surface.disposed, true);
-    assert.equal(h.card.textContent, 'PRACTICE Q1');
+    assert.equal(h.card.textContent, 'PRACTICE Q2');
     hiddenTitle(h.title);
     assert.equal(h.bottom.querySelector('.fc-review-remaining').textContent, '2 cards remaining');
     assert.deepEqual(h.calls, []);
@@ -834,8 +842,9 @@ for (const termination of ['host close', 'view abort', 'plugin abort']) test(`pr
   } finally { h.dispose(); }
 });
 
-test('practice and scheduled review share one active surface and suppress responses from the replaced mode', async () => {
+test('practice and scheduled review share one active surface and suppress responses from the replaced mode', async t => {
   const h = await setup();
+  keepDeckOrder(t);
   try {
     const late = deferred(); h.overrides['next-review'] = () => late.promise;
     h.controller.open({});
@@ -860,8 +869,9 @@ test('practice and scheduled review share one active surface and suppress respon
   } finally { h.dispose(); }
 });
 
-test('delayed practice mounts do no early work and cannot revive a closed session', async () => {
+test('delayed practice mounts do no early work and cannot revive a closed session', async t => {
   const h = await setup({ delayedMount: true });
+  keepDeckOrder(t);
   try {
     h.controller.openPractice(practiceCards());
     assert.equal(h.root, null);

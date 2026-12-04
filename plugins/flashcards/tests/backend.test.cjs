@@ -1242,8 +1242,9 @@ test('colloquium saves project scope, source pages, recall outcomes and shared c
   const calls = [];
   h.completeModel = request => {
     const prompt = JSON.parse(request.context.messages[0].content); calls.push({ request, prompt });
-    const data = prompt.tickets ? { tickets: prompt.tickets.map(({ id }) => ({
-      id, outline: 'Формулировка и шаги.', sourceIds: [prompt.material.find(source => source.courseFile).id, 'fabricated'],
+    const data = prompt.tickets ? { tickets: prompt.tickets.map(({ id }, index) => ({
+      id, outline: 'Формулировка и шаги.', shortOutline: index ? 'Текст длиннее, чем полный ответ.' : '  Условия и ход. ',
+      sourceIds: [prompt.material.find(source => source.courseFile).id, 'fabricated'],
     })) } : prompt.response ? { result: prompt.response.startsWith('Полный') ? 'complete' : 'partial', feedback: '**Пропуск:** один порядок.', card: existing } : 'Короткое пояснение.';
     return { stopReason: 'stop', content: [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data) }] };
   };
@@ -1257,12 +1258,15 @@ test('colloquium saves project scope, source pages, recall outcomes and shared c
   assert.ok(calls[0].prompt.material.every(part => !part.text.includes('unrelated')));
   const first = ready.tickets[0];
   assert.deepEqual(first.references.map(item => item.label), ['Лекция.pdf, с. 7']);
+  assert.equal(first.shortOutline, 'Условия и ход.');
+  assert.equal(ready.tickets[1].shortOutline, undefined);
   assert.deepEqual(first.cueIds, []);
   assert.deepEqual(h.disk().propositions[shared.propositionId].schedule, old);
   assert.equal(ready.viewed, 0); assert.equal(ready.recalled, 0);
   const target = { id: input.id, ticketId: first.id };
   assert.equal((await h.call('colloquium-viewed', target)).viewed, 1);
   const checked = await h.call('colloquium-check', { ...target, response: 'Умножаем две матрицы.' });
+  assert.equal(calls.at(-1).prompt.reference, first.outline);
   assert.equal(checked.recalled, 0);
   assert.equal(checked.tickets[0].lastCheck.result, 'partial');
   assert.ok(checked.tickets[0].gapCueIds.includes(shared.cueId));
@@ -1288,6 +1292,26 @@ test('colloquium saves project scope, source pages, recall outcomes and shared c
   assert.equal(complete.recalled, 1);
   assert.deepEqual(complete.tickets[0].gapCueIds, [shared.cueId]);
   assert.equal(h.state().propositions.length, 1, 'complete replies do not add cards');
+  const setStatus = status => h.call('colloquium-ticket-status', { ...target, status });
+  await assert.rejects(setStatus('constructor'), /статус из списка/);
+  const unread = await setStatus('unread');
+  assert.equal(unread.viewed, 0);
+  assert.equal(unread.recalled, 1);
+  assert.equal(unread.tickets[0].viewed, true);
+  assert.deepEqual(unread.tickets[0].lastCheck, complete.tickets[0].lastCheck);
+  assert.equal((await h.call('colloquium-viewed', target)).tickets[0].manualStatus, undefined);
+  const review = await setStatus('review');
+  assert.equal(review.viewed, 1);
+  assert.equal(review.tickets[0].manualStatus, 'review');
+  await setStatus('known');
+  h.dispose();
+  h.activate();
+  assert.equal((await h.call('colloquium-get', { id: input.id })).tickets[0].manualStatus, 'known');
+  const automatic = await setStatus('auto');
+  assert.equal(automatic.viewed, 1);
+  assert.equal(automatic.tickets[0].manualStatus, undefined);
+  assert.deepEqual(automatic.tickets[0].lastCheck, complete.tickets[0].lastCheck);
+  assert.deepEqual(h.disk().propositions[shared.propositionId].schedule, old);
   assert.equal((await h.call('colloquium-add-tickets', { id: input.id, titles: '№ 17. Определитель произведения\n№ 21. Подпространства' })).total, 3);
 });
 
