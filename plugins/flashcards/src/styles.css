@@ -85,8 +85,15 @@
 .fc-root .fc-explainer textarea { min-height: 68px; }
 .fc-root .fc-explainer p { margin-block: 0; }
 .fc-root.fc-colloquium { width: 100%; max-width: 80rem; margin-inline: auto; padding: 18px; }
+.fc-root.fc-colloquium .fc-actions > span, .fc-root.fc-colloquium .fc-actions .fc-button {
+  min-width: 0; max-width: 100%;
+}
+.fc-root.fc-colloquium .fc-actions button {
+  min-width: 0; max-width: 100%; min-height: 2rem; height: auto;
+  white-space: normal; overflow-wrap: anywhere;
+}
 .fc-root .fc-colloquium-back, .fc-root .fc-colloquium-saved, .fc-root .fc-colloquium-header { margin-bottom: 12px; }
-.fc-root .fc-colloquium h2, .fc-root .fc-colloquium-header h2, .fc-root .fc-ticket-body h3 { font-weight: 600; }
+.fc-root .fc-colloquium h2, .fc-root .fc-colloquium-header h2 { font-weight: 600; }
 .fc-root .fc-colloquium-header h2, .fc-root .fc-colloquium-setup h2 { font-size: 18px; margin: 0 0 8px; }
 .fc-root .fc-colloquium-header p { margin: 0 0 10px; }
 .fc-root .fc-colloquium-saved-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
@@ -104,7 +111,30 @@
 .fc-root .fc-colloquium-ticket:hover, .fc-root .fc-colloquium-ticket[aria-current] { background: var(--accent); }
 .fc-root .fc-colloquium-ticket[aria-current] { border-color: var(--border); }
 .fc-root .fc-colloquium :focus-visible, .fc-root .fc-explainer :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.fc-root .fc-ticket-body h3 { font-size: 17px; margin: 0 0 12px; overflow-wrap: anywhere; }
+.fc-root .fc-ticket-title {
+  font: 650 18px/1.35 var(--font-prose); margin: 0 0 12px; overflow-wrap: anywhere;
+}
+.fc-root .fc-ticket-question { font-family: var(--font-prose); margin: 0 0 14px; }
+.fc-root .fc-ticket-question summary { color: var(--muted-foreground); cursor: pointer; }
+.fc-root .fc-ticket-question .fc-markdown { margin-top: 6px; }
+.fc-root .fc-ticket-outline { max-width: 74ch; font: 16px/1.6 var(--font-prose); }
+.fc-root .fc-ticket-outline .fc-markdown :is(h1, h2, h3, h4, h5, h6) {
+  font: 650 1.07em/1.35 var(--font-prose); margin-block: 1.15em .42em;
+}
+.fc-root .fc-ticket-outline .fc-markdown :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
+.fc-root .fc-ticket-body .fc-markdown .katex-display {
+  max-width: 100%; margin: .65em 0; padding: .12em 0; text-align: left;
+}
+.fc-root .fc-ticket-body .fc-markdown .katex-display > .katex { text-align: left; }
+.fc-root .fc-ticket-body .fc-markdown .lh-nobreak,
+.fc-root .fc-ticket-body .fc-markdown :not(.katex-display) > .katex {
+  display: inline-block; max-width: 100%; overflow-x: auto; overflow-y: hidden;
+  white-space: nowrap; vertical-align: baseline; baseline-source: first;
+  padding-block: .4em; margin-block: -.4em;
+}
+.fc-root .fc-ticket-body .fc-markdown .lh-nobreak .katex {
+  max-width: none; overflow: visible; padding: 0; margin: 0;
+}
 .fc-root .fc-ticket-sources, .fc-root .fc-colloquium-more, .fc-root .fc-ticket-actions { margin-top: 12px; }
 .fc-root .fc-ticket-sources summary, .fc-root .fc-colloquium-more summary { cursor: pointer; }
 .fc-root .fc-ticket-sources .fc-label { margin-top: 10px; }

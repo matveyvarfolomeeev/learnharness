@@ -1378,6 +1378,40 @@ test('an existing formulation deck can be linked without generation or changing 
   assert.equal(h.catalogReads, 0);
 });
 
+test('rebuilding one existing outline uses the flat answer prompt and preserves its progress', async t => {
+  const h = harness(t, graph());
+  const id = randomUUID();
+  const files = [{ name: 'Notes.pdf', markdown: '--- Page 2 ---\n\nProof with fractions.' }];
+  const created = await h.call('colloquium-create', { id, name: 'Матан', titles: 'Первый\nВторой', files });
+  const ticketId = created.tickets[0].id;
+  let outline = 'Исходный ответ.', omitSource = false;
+  h.completeModel = request => {
+    const input = JSON.parse(request.context.messages[0].content);
+    if (input.tickets) {
+      assert.match(request.context.systemPrompt, /каждый запрошенный вопрос по порядку/);
+      assert.match(request.context.systemPrompt, /\\frac/);
+      assert.match(request.context.systemPrompt, /\\begin\{aligned\}/);
+    }
+    const result = input.tickets
+      ? { tickets: input.tickets.map(({ id }) => ({ id, outline, sourceIds: omitSource ? [] : ['m1'] })) }
+      : { result: 'complete', feedback: 'Верно.', card: null };
+    return { stopReason: 'stop', content: [{ type: 'text', text: JSON.stringify(result) }] };
+  };
+  await h.call('colloquium-prepare', { id, ticketId });
+  await h.call('colloquium-viewed', { id, ticketId });
+  const checked = await h.call('colloquium-check', { id, ticketId, response: 'Мой ответ.' });
+  outline = '### Условия\n\nСвязный ответ.\n\n$$\n\\frac ab = c\n$$';
+  omitSource = true;
+  await assert.rejects(h.call('colloquium-prepare', { id, ticketId, rebuild: true }), /без опоры на конспект/);
+  assert.equal((await h.call('colloquium-get', { id })).tickets[0].outline, 'Исходный ответ.');
+  omitSource = false;
+  const rebuilt = await h.call('colloquium-prepare', { id, ticketId, rebuild: true });
+  assert.equal(rebuilt.tickets[0].outline, outline);
+  assert.equal(rebuilt.tickets[0].viewed, true);
+  assert.deepEqual(rebuilt.tickets[0].lastCheck, checked.tickets[0].lastCheck);
+  assert.equal(rebuilt.tickets[1].outline, undefined);
+});
+
 test('unusable preparation results do not publish partial outlines or cards', async t => {
   const h = harness(t, graph());
   const id = randomUUID();

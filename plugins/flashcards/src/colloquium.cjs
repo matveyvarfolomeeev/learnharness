@@ -2,6 +2,13 @@
 const { createHash, randomUUID } = require('node:crypto');
 const { readCourseLists, numberedFormulation } = require('./course-lists.cjs');
 
+const ticketAnswerPrompt = [
+  'Напиши связный ответ, который можно пересказать на устном коллоквиуме. Прочитай весь билет и ответь на каждый запрошенный вопрос по порядку. Объединяй связанные части под одним коротким содержательным заголовком ###. В одном разделе раскрывай одну тему. Начинай с нужных условий и утверждения, затем объясняй вывод или доказательство полными предложениями. Пример разбирай отдельно, если его просит билет.',
+  'Пиши короткими абзацами. Избегай вложенных списков, нумерации заголовков и повторения формулировки билета. Используй столько места, сколько нужно для всех частей; не пропускай переходы ради общего лимита слов.',
+  'В тексте оставляй короткие выражения в $...$. Основные формулы и длинные цепочки выноси в отдельные блоки $$ с пустыми строками вокруг, вне списков. Для дробей пиши LaTeX \\frac{числитель}{знаменатель}. Длинную цепочку разбивай на строки в \\begin{aligned}...\\end{aligned}, выравнивая по знаку равенства. Сохраняй обозначения и условия из конспекта.',
+  'outline — готовый Markdown. sourceIds — только идентификаторы фрагментов, которые подтверждают ответ. Если опоры в источнике нет, оставь список пустым. Для всех билетов в исходном порядке верни JSON {"tickets":[{"id":"id из ввода","outline":"...","sourceIds":["m1"]}]}. В JSON экранируй обратные слэши LaTeX.',
+].join('\n');
+
 const maxDocuments = 2 * 1024 * 1024;
 const fail = message => { throw new Error(message); };
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -364,13 +371,15 @@ function registerColloquium({ ctx, register, store, change, resolveModel, liveId
     });
     return detail(exam(store.get(), id));
   });
-  register('colloquium-prepare', ({ id, ticketId }) => once(`prepare:${id}`, async () => {
+  register('colloquium-prepare', ({ id, ticketId, rebuild }) => once(`prepare:${id}`, async () => {
     const record = exam(store.get(), id);
-    const targets = ticketId ? [ticket(record, ticketId)].filter(item => !item.outline) : record.tickets.filter(item => !item.outline).slice(0, 5);
+    const replaceOutline = Boolean(ticketId) && rebuild === true;
+    const targets = ticketId ? [ticket(record, ticketId)].filter(item => replaceOutline || !item.outline)
+      : record.tickets.filter(item => !item.outline).slice(0, 5);
     if (!targets.length) return detail(record);
     const source = materials(record, targets.map(item => item.title)), bySource = new Map(source.map(entry => [entry.id, entry]));
     const output = await ask(
-      'Приготовь краткий ответ на каждый билет. outline — Markdown: точная формулировка с условиями, 3–5 опорных шагов доказательства и короткое обоснование ключевого шага. До 180 слов на билет. В sourceIds перечисляй только id фрагментов, которые действительно подтверждают ответ, иначе пустой список. Для всех билетов в том же порядке верни только JSON {"tickets":[{"id":"id из ввода","outline":"...","sourceIds":["m1"]}]}. В JSON экранируй обратные слэши в LaTeX.',
+      ticketAnswerPrompt,
       { tickets: targets.map(({ id, title }) => ({ id, title })), material: source });
     if (!Array.isArray(output?.tickets) || output.tickets.length !== targets.length) fail('Модель подготовила неполный пакет. Повтори попытку.');
     const prepared = targets.map((item, index) => {
@@ -380,13 +389,16 @@ function registerColloquium({ ctx, register, store, change, resolveModel, liveId
         const { label, text, courseFile } = bySource.get(id);
         return { label, excerpt: text.slice(0, 450), courseFile };
       });
-      return { id: item.id, outline: limit(result.outline, 'Некорректный краткий ответ.', 5200), references };
+      if (replaceOutline && item.references?.some(reference => reference.courseFile) && !references.some(reference => reference.courseFile)) {
+        fail('Новый ответ без опоры на конспект. Попробуй пересобрать ещё раз.');
+      }
+      return { id: item.id, outline: limit(result.outline, 'Некорректный ответ на билет.', 12000), references };
     });
     change(state => {
       const current = exam(state, id);
       for (const result of prepared) {
         const item = ticket(current, result.id);
-        if (item.outline) continue;
+        if (item.outline && !replaceOutline) continue;
         item.outline = result.outline;
         item.references = result.references;
       }

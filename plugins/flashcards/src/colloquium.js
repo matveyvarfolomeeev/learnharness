@@ -1,6 +1,7 @@
 import { createReviewController } from './review.js';
 import { buildPracticeCards } from './practice-queue.js';
 import { explanationButton } from './quick-explanation.js';
+import { formatTicketAnswer, ticketHeading } from './ticket-answer.js';
 
 const outcomes = { complete: 'Ответил сам', partial: 'Частичный ответ', gap: 'Нужно повторить' };
 const ticketState = item => item.lastCheck ? outcomes[item.lastCheck.result] : item.viewed ? 'Просмотрен' : item.outline ? 'Ответ готов' : 'Ждёт разбора';
@@ -282,8 +283,16 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
       nav.append(row);
     }
     const body = el('article', 'fc-study-panel fc-ticket-body');
-    const heading = el('h3', '', item.title); heading.tabIndex = -1;
+    const display = ticketHeading(item.title);
+    const heading = el('h3', 'fc-ticket-title', display.title); heading.tabIndex = -1;
     body.append(heading);
+    if (display.question) {
+      const question = el('details', 'fc-ticket-question');
+      question.open = mode === 'recall' || !item.outline;
+      question.append(el('summary', '', 'Вопрос целиком'));
+      markdown(question, display.question, signal);
+      body.append(question);
+    }
     layout.append(body);
     const content = el('div', 'fc-colloquium-grid'); content.append(nav, layout);
     root.append(content);
@@ -296,7 +305,9 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
     });
     function answerGuide() {
       if (!item.references?.some(reference => reference.courseFile)) body.append(el('p', 'fc-muted', 'Сверить с курсом'));
-      markdown(body, item.outline, signal);
+      const outline = el('div', 'fc-ticket-outline');
+      markdown(outline, formatTicketAnswer(item.outline), signal);
+      body.append(outline);
       if (item.references?.length) {
         const details = el('details', 'fc-ticket-sources');
         details.append(el('summary', '', 'Фрагменты материалов'));
@@ -337,6 +348,7 @@ export function mountColloquium(ctx, container, hostSignal, { el, field, button,
         answerGuide();
         if (!item.viewed) button(ticketActions, 'Прочитал', update('colloquium-viewed', 'Сохраняю прогресс…'), signal);
         if (item.lastCheck) button(ticketActions, 'Последняя проверка', () => study(record, item.id, 'result'), signal);
+        button(ticketActions, 'Пересобрать ответ', update('colloquium-prepare', 'Пересобираю ответ…', { rebuild: true }), signal, { variant: 'ghost' });
       }
       explanationButton({ ctx, parent: ticketActions, layout, source: payload, signal, button, markdown,
         label: 'Разобрать', title: 'Разобрать билет' });
