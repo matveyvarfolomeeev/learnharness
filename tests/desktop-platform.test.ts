@@ -159,7 +159,7 @@ describe("desktop appearance boot and IPC", () => {
 		await openFolder(trusted, "/fixture/ignored-renderer-path");
 		isDirectory = false;
 		await assert.rejects(openFolder(trusted), /Could not open/);
-		assert.deepEqual(opened, ["/fixture/server-data/plugins"]);
+		assert.deepEqual(opened, [resolve("/fixture/server-data/plugins")]);
 	});
 });
 

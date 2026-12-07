@@ -484,8 +484,9 @@ test('library-wide dashboard follows the deck panel and updates independently of
   } finally { h.dispose(); }
 });
 
-test('deck practice is a once-through read-only snapshot with reveal gating and no review RPCs', async () => {
+test('deck practice is a once-through read-only snapshot with reveal gating and no review RPCs', async t => {
   const h = await setup();
+  t.mock.method(Math, 'random', () => 0.99);
   try {
     sharedCards(h); await flush();
     const before = JSON.stringify(h.state), calls = h.calls.length;
