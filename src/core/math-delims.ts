@@ -57,6 +57,8 @@ export function transformMathDelimiters(markdown: string): string {
 const DEBRIS: Record<string, string> = {
 	"\b": "\\b", "\t": "\\t", "\v": "\\v", "\f": "\\f", "\r": "\\r",
 };
+// In tool text, a malformed JSON \u000020 escape leaves NUL + "20 ".
+const BROKEN_UNICODE_SPACE = "\u000020 ";
 
 /** Recover JSON-swallowed command prefixes only in recognized math, never
  * in code or genuine TeX comments. Restore all debris in one pass. Physical
@@ -65,13 +67,13 @@ const DEBRIS: Record<string, string> = {
  * model-authoring policy this includes newline+u→nu in inline math only;
  * already-correct commands are never decoded into whitespace. */
 export function restoreMathEscapes(text: string): string {
-	if (!/[\b\t\n\v\f\r]/.test(text)) return text;
+	if (!/[\b\t\n\v\f\r]/.test(text) && !text.includes(BROKEN_UNICODE_SPACE)) return text;
 	return mapMathContent(text, (body, display) => outsideTexComments(body, part => {
 		const restored = part.replace(/[\b\t\v\f\r]/g, (char, offset: number) => {
 			if (char === "\r" && part[offset + 1] === "\n") return char;
 			const suffix = /^[A-Za-z]+/.exec(part.slice(offset + 1))?.[0];
 			return suffix && knownTexCommand(DEBRIS[char]!.slice(1) + suffix) ? DEBRIS[char]! : char;
-		});
+		}).replaceAll(BROKEN_UNICODE_SPACE, " ");
 		if (display) return restored;
 		return restored.replace(/\n([A-Za-z]+)/g, (whole, suffix: string) =>
 			knownTexCommand("n" + suffix) ? "\\n" + suffix : whole);

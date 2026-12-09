@@ -51,6 +51,15 @@ test("tabs recover known commands including to, not arbitrary whitespace", () =>
 	assert.equal(repairMathForDisplay("$$\na\to b\n$$"), "$$\n" + math`a\to b` + "\n$$");
 	assert.equal(repairMathForDisplay("$$\r\nx+1\r\n$$"), "$$\r\nx+1\r\n$$");
 });
+test("recovers a malformed U+0020 escape in math only", () => {
+	const brokenSpace = "\u000020 ";
+	const source = "$$(1;" + brokenSpace + "2)$$";
+	assert.equal(repairMathForDisplay(source), "$$(1; 2)$$");
+	for (const literal of ["\u0000205", "text (1;" + brokenSpace + "2)", "`" + source + "`",
+		"$x % " + brokenSpace + "comment\ny$"]) {
+		assert.equal(repairMathForDisplay(literal), literal);
+	}
+});
 test("Markdown containers protect literal code and do not swallow following content", () => {
 	for (const source of [
 		"> ~~~text\n> " + math`$\\alpha$ \n\n` + "\n> ~~~",

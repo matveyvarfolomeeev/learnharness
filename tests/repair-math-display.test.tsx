@@ -80,6 +80,22 @@ describe("repairMathForDisplay — the existing composition, unchanged", () => {
 });
 
 describe("upgraded KaTeX rendering on real question and practice surfaces", () => {
+	it("renders question and option coordinates with malformed Unicode spaces", () => {
+		const input = {
+			question: "New weights $(0{,}25;\u000020 0{,}75)$?",
+			options: [{ label: "$(0{,}5;\u000020 3)$", value: "new" }, { label: "$(1;\u000020 2)$", value: "average" }],
+			correctAnswer: "new",
+			explanation: "The weighted sum is $(0{,}5;\u000020 3)$.",
+		};
+		const html = renderToStaticMarkup(
+			<QuestionDock toolName="quiz" toolCallId="math_coordinates" input={input} expanded onExpand={() => {}} onSubmit={() => {}} />,
+		);
+		assertMath(html, ["(0{,}25; 0{,}75)", "(0{,}5; 3)", "(1; 2)"], ["0", "3"]);
+		assert.ok(!html.includes("\uFFFD"));
+		assertMath(renderToStaticMarkup(<ToolContentResponse>{input.explanation}</ToolContentResponse>), ["(0{,}5; 3)"], ["3"]);
+		assert.equal(parseQuizInput(input)?.options[0]?.label, input.options[0]?.label);
+	});
+
 	for (const [name, formula, glyphs] of [
 		["fraction and root", String.raw`\frac{1}{\sqrt{x}}`, ["1", "x"]],
 		["accents", String.raw`\hat{x}+\bar{y}`, ["x", "y"]],
